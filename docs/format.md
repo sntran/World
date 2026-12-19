@@ -218,6 +218,19 @@ The build writes three levels of each model:
   A monument (a statue of 32 m, seen up close and from far) can have
   100,000 in the near level, 12,000 in the mid level and 300 in the far
   level (plan 0004, D2). A test of each model checks it.
+- A level with no maps (no image in its materials: "The look of a level
+  with no maps" below, the flat and the light look, a far level of a
+  house with no bake) has colors at its points, no UVs (`TEXCOORD_0`)
+  and no tangents (`TANGENT`). So does each primitive whose material has
+  no image in a level with maps (a garment with no map next to the photo
+  of the skin of a person at mid). The GLB writer gives tangents only to
+  a primitive with UVs and a normal image. An importer must not make
+  tangents for a primitive with no UVs: they need UVs. In Godot, set
+  `meshes/ensure_tangents=false` in the import of such a file (`.import`
+  of the GLB, or the default of the project): the import of Godot makes
+  tangents by default, and each mesh with no UVs gives the error "UVs
+  are required to generate tangents" (plan 0022, D4; 572 errors in the
+  game Vũng Tàu).
 
 ## A house
 
@@ -1066,6 +1079,10 @@ edges, metal and light.
   with no alpha and no finish: it has the look only in its maps. The flat
   look (`look: flat`, and the file `flat` of an order) has no alpha, no
   `_FINISH` and no `_LIGHT`.
+
+Such a level has no UVs and no tangents: an importer must not make
+tangents for it (in Godot: `meshes/ensure_tangents=false`; "The levels
+of detail" above).
 
 An app with no shader of its own draws such a model opaque: the alpha
 of `COLOR_0` does not change the material (glTF with the alpha mode

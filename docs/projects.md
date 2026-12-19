@@ -166,6 +166,17 @@ the run.
 So the token of the project stays in the job, and the builder needs no
 secret of World.
 
+## Import a level with no maps
+
+A level with no maps (and each primitive with no image in its material)
+has colors at its points, no UVs and no tangents (`docs/format.md`, "The
+levels of detail"). The importer of the project must not make tangents
+for it: tangents need UVs. In Godot, set `meshes/ensure_tangents=false`
+in the import of each such GLB (its `.import` file, or the default of
+the import in the project). With the default of Godot, each mesh with no
+UVs gives the error "UVs are required to generate tangents": the game
+Vũng Tàu had 572 of them (plan 0022, D4).
+
 ## The orders that the factory refuses for memory
 
 The edge has the room of one VM in an isolate of 128 MB, and the guard
