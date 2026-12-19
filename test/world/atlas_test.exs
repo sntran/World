@@ -201,6 +201,64 @@ defmodule World.AtlasTest do
     assert Atlas.scenes([scene]) == {[scene], %{}}
   end
 
+  test "a group with no finish image has the roughness and the metal of its members, and no finish image (0022, D2)" do
+    # Two people of a set: the skin and the clothes have no finish image, with the finish of the
+    # people before the set (roughness 0.9, no metal). A part with another finish is a group of its own.
+    matte = fn image -> image |> baked(false) |> Map.merge(%{"roughness" => 0.9, "metalness" => 0.0}) end
+    shiny = solid(16, {50, 60, 70}) |> baked(false) |> Map.merge(%{"roughness" => 0.2, "metalness" => 1.0})
+
+    a = %Scene{
+      materials: %{skin: matte.(solid(32, {200, 150, 120})), buckle: shiny},
+      nodes: [%Node{name: "a", primitives: [tri(:skin), tri(:buckle)]}]
+    }
+
+    b = %Scene{materials: %{skin: matte.(ramp(32))}, nodes: [%Node{name: "b", primitives: [tri(:skin)]}]}
+
+    {[a, b], images} = Atlas.scenes([a, b])
+    assert Enum.sort(Map.keys(images)) == ~w(image)
+    assert Enum.sort(Map.keys(a.materials)) == [:atlas, :atlas_2]
+    assert b.materials == %{atlas_2: a.materials.atlas_2}
+
+    # (The buckle is the first of the keys of `a`: its group is `:atlas`.)
+    assert a.materials.atlas["roughness"] == 0.2 and a.materials.atlas["metalness"] == 1.0
+    assert a.materials.atlas_2["roughness"] == 0.9 and a.materials.atlas_2["metalness"] == 0.0
+    refute Map.has_key?(a.materials.atlas_2, "finish_image")
+
+    # The GLB: the factors are the finish of the surface, with no texture of the finish.
+    json = GLBHelper.json(GLB.encode(a))
+
+    for m <- json["materials"] do
+      refute Map.has_key?(m["pbrMetallicRoughness"], "metallicRoughnessTexture")
+    end
+
+    assert Enum.sort(for m <- json["materials"], do: m["pbrMetallicRoughness"]["metallicFactor"]) == [0.0, 1.0]
+
+    # A member with no roughness and no metal has the finish of its texel in a finish image: 0.6 and 0.0.
+    plain = solid(16, {9, 9, 9}) |> baked(false) |> Map.drop(~w(roughness metalness))
+    lone = %Scene{materials: %{plain: plain}, nodes: [%Node{name: "c", primitives: [tri(:plain)]}]}
+    assert %{"roughness" => 0.6, "metalness" => +0.0} = Atlas.scene(lone).materials.atlas
+  end
+
+  test "a group with a finish image keeps the image and the factors 1; a group with none in the same atlas has its own factors (0022, D2)" do
+    rough = solid(16, {9, 9, 9}) |> baked(false) |> Map.put("alpha", 0.5)
+
+    scene = %Scene{
+      materials: %{part_01: baked(solid(32, {0, 0, 200})), part_02: baked(solid(32, {9, 9, 9}), false), part_03: rough},
+      nodes: [%Node{name: "n", primitives: [tri(:part_01), tri(:part_02), tri(:part_03)]}]
+    }
+
+    # part_01 and part_02 are one group, and part_01 has a finish image: the group has the image; the
+    # finish of part_02 is in it. part_03 (another alpha) has no finish image: its own factors.
+    scene = Atlas.scene(scene)
+    assert Enum.sort(Map.keys(scene.materials)) == [:atlas, :atlas_2]
+    assert %{"roughness" => 1.0, "metalness" => 1.0, "finish_image" => {"image/png", finish}} = scene.materials.atlas
+    assert %{"roughness" => 0.5, "metalness" => +0.0} = scene.materials.atlas_2
+    refute Map.has_key?(scene.materials.atlas_2, "finish_image")
+    # (The squares of part_01 and part_02 in the finish image: the image of part_01, and the roughness
+    # 0.5 of part_02.)
+    assert Enum.sort([texel(finish, 10, 10), texel(finish, 40, 10)]) == Enum.sort([<<200, 150, 10>>, <<255, 128, 0>>])
+  end
+
   test "the atlas of a set: the images one time, and each GLB refers to them by a URL (R14, D12)" do
     other = %Scene{
       materials: %{part_01: baked(solid(32, {9, 9, 9})), glass: house().materials.glass},

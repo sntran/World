@@ -11,9 +11,15 @@ defmodule World.Atlas do
     goes into the atlas. The materials with the same other values (the
     color, the occlusion, the alpha) become one material: a game draws
     their primitives in one call. A part with no glow image has black
-    there (no light), with no normal image a flat normal, with no finish
-    image its roughness and its metal (the factors of the material are
-    then 1). Another material (a texture that repeats, a photo, a plain
+    there (no light), with no normal image a flat normal. The finish
+    (plan 0022, D2): when a member of a group has a finish image, the
+    finish image of the atlas holds the finish of each member (a member
+    with no finish image: its roughness and its metal), and the factors
+    of the material are 1. When no member of a group has a finish image,
+    the members with the same roughness and metal are a group, and its
+    material has their roughness and their metal as its factors, with no
+    finish image: in glTF a factor with no texture is the value of the
+    surface. Another material (a texture that repeats, a photo, a plain
     color) stays as it is.
   - **The places.** Each image is a square with a side of a power of 2.
     The squares go into the atlas, the largest first, each in a free
@@ -81,6 +87,8 @@ defmodule World.Atlas do
       # (The place of the square of each material: the materials with the same images share one.)
       spots = Map.new(members, fn {key, spec} -> {key, places[look(spec)]} end)
       groups = groups(members)
+      # (The groups with a finish image: a member of each has one.)
+      finished = for {key, spec} <- members, spec["finish_image"], into: MapSet.new(), do: groups[key]
       maps = for m <- @maps, m == "image" or Enum.any?(members, fn {_, spec} -> spec[m] end), do: m
       images = Map.new(maps, &{&1, compose(&1, members, places, side)})
 
@@ -105,7 +113,7 @@ defmodule World.Atlas do
             |> Map.drop(Map.keys(mine))
             |> Map.merge(
               for {{^k, role}, spec} <- members, into: %{} do
-                {mine[role], material(spec, maps, file)}
+                {mine[role], material(spec, maps, file, MapSet.member?(finished, mine[role]))}
               end
             )
 
@@ -215,10 +223,21 @@ defmodule World.Atlas do
     do: {Map.take(spec, @maps), if(spec["finish_image"], do: nil, else: {spec["roughness"], spec["metalness"]})}
 
   # Each material with the others of the same values in one group: the
-  # role of the group (`:atlas`, `:atlas_2`, ...), by the first of its keys.
+  # role of the group (`:atlas`, `:atlas_2`, ...), by the first of its
+  # keys. The finish is in the finish image when a member of the group has
+  # one; else the members of a group have the same roughness and metal
+  # (D2 of plan 0022: the factors of the group).
   defp groups(members) do
-    by = Enum.group_by(members, fn {_, spec} -> rest(spec) end, &elem(&1, 0))
-    firsts = by |> Enum.map(fn {_, keys} -> keys end) |> Enum.sort_by(&hd/1)
+    by =
+      members
+      |> Enum.group_by(fn {_, spec} -> rest(spec) end)
+      |> Enum.flat_map(fn {_, same} ->
+        if Enum.any?(same, fn {_, spec} -> spec["finish_image"] end),
+          do: [same],
+          else: same |> Enum.group_by(fn {_, spec} -> finish(spec) end) |> Map.values()
+      end)
+
+    firsts = by |> Enum.map(fn group -> Enum.map(group, &elem(&1, 0)) end) |> Enum.sort_by(&hd/1)
 
     for {keys, i} <- Enum.with_index(firsts), key <- keys, into: %{} do
       {key, if(i == 0, do: :atlas, else: :"atlas_#{i + 1}")}
@@ -228,13 +247,29 @@ defmodule World.Atlas do
   # The values of a material with no images (its finish goes into the finish image).
   defp rest(spec), do: Map.drop(spec, @maps ++ ~w(roughness metalness atlas))
 
-  # The material of a group: its values, and the maps of the atlas (its factors of roughness and metal 1).
-  defp material(spec, maps, file) do
+  # The material of a group: its values, and the maps of the atlas. With
+  # the finish image, its factors of roughness and metal are 1; with no
+  # finish image, they are the roughness and the metal of its members.
+  defp material(spec, maps, file, true) do
     spec
     |> rest()
     |> Map.merge(%{"roughness" => 1.0, "metalness" => 1.0, "atlas" => true})
     |> Map.merge(Map.new(maps, &{&1, file.(&1)}))
   end
+
+  defp material(spec, maps, file, false) do
+    {roughness, metalness} = finish(spec)
+
+    spec
+    |> rest()
+    |> Map.merge(%{"roughness" => roughness, "metalness" => metalness, "atlas" => true})
+    |> Map.merge(Map.new(maps -- ["finish_image"], &{&1, file.(&1)}))
+  end
+
+  # The roughness and the metal of a material with no finish image (as
+  # its texel in the finish image of the atlas: 0.6 and 0.0 when it has
+  # no value).
+  defp finish(spec), do: {Map.get(spec, "roughness", 0.6), Map.get(spec, "metalness", 0.0)}
 
   # The image of a map of the atlas: each square at its place, and the
   # value of a material with no image of that map.
@@ -285,7 +320,8 @@ defmodule World.Atlas do
               {0, 0, 0}
 
             "finish_image" ->
-              {255, round(Map.get(spec, "roughness", 0.6) * 255), round(Map.get(spec, "metalness", 0.0) * 255)}
+              {roughness, metalness} = finish(spec)
+              {255, round(roughness * 255), round(metalness * 255)}
           end
 
         List.to_tuple(List.duplicate(:binary.copy(pixel(value, channels), side), side))

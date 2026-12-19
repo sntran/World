@@ -3044,15 +3044,27 @@ The tests of the rules use small models of their own
   - a material of a bake (an image of color with no repeat, and its other
     maps of the same side) goes into the atlas. The materials with the
     same other values (the color, the alpha, the occlusion) become one
-    material, `atlas` (and `atlas_2`, ... for other values), with the
-    factors of roughness and metal 1: one draw call for each. A material
-    with no image (glass, a plain color) and a texture that repeats stay
-    as they are;
+    material, `atlas` (and `atlas_2`, ... for other values): one draw
+    call for each. A material with no image (glass, a plain color) and a
+    texture that repeats stay as they are;
+  - the finish of a material of the atlas (plan 0022, D2): when a member
+    of its group has a finish image, the material refers to the finish
+    image of the atlas, with the factors of roughness and metal 1. When
+    no member of its group has a finish image, the members with the same
+    roughness and metal are one group, and the material has their
+    roughness and their metal as its factors, with no finish image (in
+    glTF a factor with no texture is the value of the surface: a factor
+    of 1 with no texture is a full metal). A member with no roughness or
+    metal has 0.6 and 0.0, as its texel in a finish image. A level where
+    no member has a finish image has no finish image: in a set of `man`
+    and `woman` of the catalog, each material of the atlas at mid and far
+    has the factors of its members (the roughness 0.75, no metal: a
+    measure of the files of plan 0022);
   - the atlas has one image of each map: the color, the normal, the
-    finish, and the glow when a part has one. A part with no map of a kind
-    has its values there: a flat normal, the finish of its factors (the
-    occlusion 1), and black for the glow (no light). The materials with
-    the same images share one square;
+    finish and the glow, each when a part has one (the color always). A
+    part with no map of a kind has its values there: a flat normal, the
+    finish of its factors (the occlusion 1), and black for the glow (no
+    light). The materials with the same images share one square;
   - each image is a square with a side of a power of 2, at a multiple of
     its side in the atlas, the largest first (a buddy allocation), in the
     smallest square of a side of a power of 2 that holds them: so a level

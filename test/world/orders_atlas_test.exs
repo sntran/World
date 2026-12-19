@@ -184,6 +184,32 @@ defmodule World.OrdersAtlasTest do
     end
   end
 
+  @tag timeout: 600_000
+  test "the people of the catalog in a set: no material of the atlas is a full metal with no finish image (0022, R2)" do
+    # Two sets: the people with no finish image (in the atlas of main, each of its parts in the atlas
+    # was a full metal), and the people with a hat from edits (it has a finish image: the factors 1).
+    for names <- [~w(traveler man woman honda_vision_110_rider), ~w(woman_non_la man_helmet)],
+        orders = for(n <- names, do: %{"blueprint" => "catalog", "options" => %{"name" => n}}),
+        {:ok, placed} = Set.place(%{"orders" => orders, "atlas" => true}, "https://w"),
+        level <- ~w(mid far) do
+      {:ok, files} = Set.files(placed["set"], level)
+
+      atlas =
+        for {name, bin} <- files,
+            String.ends_with?(name, ".glb"),
+            m <- GLBHelper.json(bin)["materials"],
+            String.starts_with?(m["name"], "atlas"),
+            do: {name, m}
+
+      # (The aluminum of the scooter of the rider is a metal: it is not in the atlas.)
+      assert atlas != []
+
+      for {name, m} <- atlas, pbr = m["pbrMetallicRoughness"], pbr["metallicFactor"] == 1.0 do
+        assert Map.has_key?(pbr, "metallicRoughnessTexture"), "#{name}: #{m["name"]} is a full metal"
+      end
+    end
+  end
+
   test "POST /set for the Worker, and GET /s/ of the server on a computer" do
     {:ok, placed} = Set.place(%{"orders" => [ball("#c08020"), ball("#2080c0")], "atlas" => true}, "https://w")
     hash = placed["set"]
