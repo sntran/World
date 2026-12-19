@@ -1,6 +1,6 @@
 # 0022 What a project needs from a set: a task, the finish, one photo, the colors of the clothes
 
-Status: In progress (2026-12-19: approved by the owner).
+Status: Done (2026-12-19). R1 to R6 are done, with their tests (section 9, audit 1).
 
 ## 1. Goal
 
@@ -149,3 +149,46 @@ The same measure with the correction, at `near`, `mid` and `far`: 975 results, e
 - At near, the light is 81 % to 103 %, and the hue is within 7.3°. The lowest are the garments of World (one fabric, as before) with a light order: their tint is at most 1, so `#e8e6e0` gives 81 % to 82 %.
 - The two hats at far are in the limits now (96 % to 104 %).
 - `female_sportsuit01` at mid: (204, 57, 46) for `#c4362c` (110 %, hue 0.2° off), and (252, 203, 63) for `#f2c33c` (110 %, hue 0.1° off).
+
+### The sets of Vũng Tàu: the finish and the files (D2, D3)
+
+The two sets of Vũng Tàu (`data/world/orders.json` of sntran/Vung_Tau at 8b647e8c, its `main` of 2026-12-19): `people` (20 members) and `riders` (6 members), each with `"atlas": true`, at mid and far. Before is `main` (860fb81), after is this plan (016c8d1), with `World.Orders.Set.place/2` and `World.Orders.Set.files/2`.
+
+The materials of the atlas (D2). Their count does not change. Before, each one had the roughness 1.0 and the metal 1.0 with no finish image: a full metal. After, each one has the roughness 0.75 and the metal 0.0 of its members, with no finish image.
+
+| Set | Level | Materials of the atlas | Before (roughness, metal) | After (roughness, metal) |
+|---|---|---|---|---|
+| `people` | mid | 8 (`atlas` to `atlas_8`) | 1.0, 1.0 | 0.75, 0.0 |
+| `people` | far | 1 (`atlas_2`) | 1.0, 1.0 | 0.75, 0.0 |
+| `riders` | mid | 4 (`atlas` to `atlas_4`) | 1.0, 1.0 | 0.75, 0.0 |
+| `riders` | far | 1 (`atlas_2`) | 1.0, 1.0 | 0.75, 0.0 |
+
+The bytes of the files (D3). Before, the photo of the skin was in the GLB of each member at each level (an image of its own in each GLB: 20 in the GLB files of `people` at a level, 6 in those of `riders`). After, each photo is one file of the set (`SET.photo.SHA.jpg`), the same file at mid and far, and no GLB has an image of its own. The photos are 6 files of 610,314 bytes in all for `people`, and 5 files of 487,619 bytes for `riders` (the riders have 5 of the 6 skins of the people).
+
+| Set | Level | Files before | Bytes before (GLB, atlas images) | Files after | Bytes after (GLB, atlas images, photos) |
+|---|---|---|---|---|---|
+| `people` | mid | 21 | 13,061,976 (10,319,220, 2,742,756) | 27 | 11,804,498 (8,451,428, 2,742,756, 610,314) |
+| `people` | far | 21 | 5,186,468 (5,055,876, 130,592) | 27 | 3,928,790 (3,187,884, 130,592, 610,314) |
+| `riders` | mid | 7 | 5,361,976 (2,639,448, 2,722,528) | 12 | 5,267,847 (2,057,700, 2,722,528, 487,619) |
+| `riders` | far | 7 | 1,401,073 (1,289,152, 111,921) | 12 | 1,306,792 (707,252, 111,921, 487,619) |
+
+A level alone has each photo of the set once. For the two levels together, the photos are the same files, so a project keeps them once:
+
+| Set | Mid and far, before | Mid and far, after | Change |
+|---|---|---|---|
+| `people` | 42 files, 18,248,444 bytes | 48 files, 15,122,974 bytes | −3,125,470 bytes (−17.1 %) |
+| `riders` | 14 files, 6,763,049 bytes | 19 files, 6,087,020 bytes | −676,029 bytes (−10.0 %) |
+
+### The sheets (R6)
+
+`aerobics_leader` (`#c4362c`) and `aerobics_5` (`#f2c33c`) of Vũng Tàu (`data/world/orders.json`), at mid and far, from the front and from the side. The top row is `main` (860fb81), the bottom row is this plan. The pictures are of the review page (`scripts/shot.mjs`).
+
+- [`aerobics_leader`](0022/sheet_aerobics_leader.jpg)
+- [`aerobics_5`](0022/sheet_aerobics_5.jpg)
+
+## 9. Audit 1 (2026-12-19)
+
+- R1 to R5 are done, with their tests. R6 is in section 8 ("The sheets"). CI 50515907582 and the catalog check 50515856678 are green (016c8d1).
+- The color of the order goes to each part of a garment of MakeHuman: the belt, the buckle, and the chain of `elvs_male_trouser_short_1`, the sole of a shoe, the stripes and the collar of `female_sportsuit01`. Vũng Tàu uses only mid and far, where these parts are small. This stays as it is in this plan: an idea in `TODO.md` ("The trim of a garment with a color").
+- A patch of skin shows at the left hip of `female_sportsuit01` at mid, on `main` too: the faces that the garment covers, not its color. It is open for a later plan.
+- The sets of Vũng Tàu (section 8, "The sets of Vũng Tàu: the finish and the files"): the count of the materials of the atlas does not change (8 and 1 for `people` at mid and far, 4 and 1 for `riders`), and each of them has the finish of its members (0.75, no metal), not a full metal. The files of mid and far together are 17.1 % smaller for `people` (18,248,444 to 15,122,974 bytes) and 10.0 % smaller for `riders` (6,763,049 to 6,087,020 bytes).
