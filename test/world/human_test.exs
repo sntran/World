@@ -596,8 +596,9 @@ defmodule World.HumanTest do
 
   # At mid and far a person has no texture on its clothes. An item of many colors (the work suit: blue
   # overalls over a white shirt) gives each point the color of its swatch at the place of the item over
-  # it (scripts/swatches.py), not one mean color. An order with a color of the item tints them,
-  # as at near. A garment of World is of one fabric: one color, in its material.
+  # it (scripts/swatches.py), not one mean color. An order with a color of the item gives them that color,
+  # with the light of the swatch (plan 0022, D5). A garment of World is of one fabric: one color, in its
+  # material.
   test "at mid and far each item of clothes keeps its colors: the colors of its texture at the points under it" do
     prims = fn level, opts ->
       figure = Detail.with(level, fn -> Human.person("p", [hair: nil] ++ opts) end)
@@ -620,10 +621,51 @@ defmodule World.HumanTest do
       assert shirt == nil or shirt.colors == nil
     end
 
-    # A color of the order tints the points (red: more red than green and blue at each point).
+    # A color of the order is the color of each point, with the light of the swatch there: the blue
+    # overalls and the white shirt are red, at 0.85 to 1.2 of the light of the color (in linear light).
     {ps, _} = prims.(:mid, clothes: ["male_worksuit01"], clothes_colors: [[192, 48, 32]])
     red = Enum.find(ps, &(&1.material == :color_male_worksuit01))
-    assert Enum.all?(red.colors, fn {r, g, b} -> r >= g and r >= b end)
+    light = World.People.Colors.luminance([192, 48, 32])
+
+    for {r, g, b} <- red.colors do
+      assert r > 2 * g and r > 2 * b
+      assert_in_delta World.People.Colors.luminance([r, g, b]) / light, 1.025, 0.18
+    end
+
+    assert red.colors |> Enum.uniq() |> length() > 10
+  end
+
+  # At near an item of MakeHuman with a color in its order has its light map (scripts/lights.py) in place
+  # of its texture, and the color of the order over 235 (the median of the light map) as its factor, as a
+  # gray hair. With no color, or with a print, the item keeps its texture (plan 0022, D5).
+  test "at near a garment with a color has the light of its texture and the color of the order" do
+    materials = fn opts -> Detail.with(:near, fn -> Human.person("p", [hair: nil] ++ opts) end).materials end
+    texture = File.read!(Path.join(World.People.Data.dir(), "clothes/female_sportsuit01.png"))
+    light = File.read!(World.People.Data.light("female_sportsuit01"))
+
+    m = materials.(clothes: ["female_sportsuit01"], clothes_colors: [[196, 54, 44]])[:clothes_female_sportsuit01]
+    assert m["image"] == {"image/png", light}
+    assert m["color"] == [213, 59, 48] and m["tint_base"] == [235, 235, 235]
+
+    # The light map is gray: the same value in red, green and blue, at 0.85 to 1.2 of the median, over 1.2.
+    {_, _, 3, rows} = World.PNG.decode(light)
+    grays = for row <- Tuple.to_list(rows), <<r, g, b <- row>>, uniq: true, do: {r == g and g == b, r}
+    assert Enum.all?(grays, &elem(&1, 0))
+    assert grays |> Enum.map(&elem(&1, 1)) |> Enum.min_max() == {219, 255}
+
+    # A light order (255 in a channel over 235 is more than 255): at most 255.
+    m = materials.(clothes: ["female_sportsuit01"], clothes_colors: [[250, 250, 250]])[:clothes_female_sportsuit01]
+    assert m["color"] == [255, 255, 255]
+
+    # No color, a print, a garment of World: the texture of the item.
+    m = materials.(clothes: ["female_sportsuit01"])[:clothes_female_sportsuit01]
+    assert m["image"] == {"image/png", texture} and m["tint_base"] == [113, 125, 141]
+    print = [clothes_options: [%{print: "stripes", print_size: 0.03}]]
+    m = materials.([clothes: ["female_sportsuit01"], clothes_colors: [[196, 54, 44]]] ++ print)
+    assert m[:clothes_female_sportsuit01]["image"] == {"image/png", texture}
+    m = materials.(clothes: ["world_t_shirt"], clothes_colors: [[196, 54, 44]])[:clothes_world_t_shirt]
+    assert m["tint_base"] != [235, 235, 235]
+    assert World.People.Data.light("world_t_shirt") == nil
   end
 
   # A print of an order (`clothes_options`): the colors of the print at the points of the item at near (over

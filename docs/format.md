@@ -1952,8 +1952,9 @@ At mid and far, the faces under clothes have the colors of the
 clothes: an item of MakeHuman with a texture of many colors (blue
 overalls over a white shirt) gives each point the color of the swatch of
 its texture (`NAME.swatch.png`, 64 by 64 texels, `scripts/swatches.py`)
-at the place of the item over that point, tinted by the color of the
-order as at near, and its material is white; a garment of World is of
+at the place of the item over that point (with a color in the order:
+the color of the order with the light of the swatch, below), and its
+material is white; a garment of World is of
 one fabric, and its material has its color. The ground is under the
 lowest point that shows at near (a heel of the body under the sole of a
 shoe does not count). Each point of the sole of a foot goes to the
@@ -1983,11 +1984,32 @@ The colors of a person (`hair_color`, `clothes_colors`):
   factor of its material is the color of the hair: the color of the
   order, or the mean color of the texture before it became gray. A color
   lighter than 200 in a channel stays at 200 in that channel.
-- At mid and far, an item of the clothes has the color of the order in
-  place of its mean color.
-- At near, the color of an item is a tint of its texture: the factor is
-  the color of the order over the mean color of the texture, at most 1.
-  A tint can only make a texture darker.
+- The color of an item of the clothes in the order is the main color of
+  the item at each level (plan 0022, D5). The texture of an item of
+  MakeHuman gives only the light of the color (a seam, a stripe, the
+  shadow of a fold), not its hues: at a point, the color of the order in
+  linear light times the luminance of the texture there over the median
+  luminance of the texture at the UVs of the item, at 0.85 to 1.2 of it,
+  and at most 1 in each channel.
+  - At mid and far, each point of the item has that color, from the
+    swatch.
+  - At near, the item has its light map in place of its texture
+    (`NAME.light.png`, gray, `scripts/lights.py`): the light of the
+    texture as above, over 1.2, so its median is 235 (of 255). The factor
+    of its material is the color of the order over 235, at most 255 in
+    each channel, as for a hair (`tint_base` is 235).
+  - An item with no color in the order keeps the colors of its texture
+    (at near, its texture; at mid and far, its swatch).
+  - A garment of World is of one fabric: at mid and far its material has
+    the color of the order; at near the factor of its material is the
+    color of the order over the mean color of its texture, at most 1.
+- The check of D5 (`World.People.Colors`, and its test of each garment
+  at each level): the median of the colors of an item (at its points, or
+  of its texture at the UVs of its points) has a brightness (the relative
+  luminance, ITU-R BT.709, in linear light) of 80 % to 125 % of the
+  brightness of the color of the order, and the hue of the order within
+  15° (HSV) when the saturation of the order is 0.2 or more. Run
+  `mix test test/world/people/colors_garments_test.exs`.
 
 The options of each item of the clothes (`clothes_options`, a list in
 the order of `clothes`, as `clothes_colors`; `World.Sewing.garment/2`).
