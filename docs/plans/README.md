@@ -54,4 +54,4 @@ builder does not change the requirements: I do.
 | 0019 | [World serves the projects](0019-world-serves-the-projects.md) | In progress: the probe of the five projects, the design (one description, many outputs; three speeds), and the guide for a project |
 | 0020 | [The look of a town: a tint for each copy, a finish at each point, and the surfaces of made things](0020-the-look-of-a-town.md) | Done (2026-11-25): the four steps (#92 to #99) |
 | 0021 | [People who move like people](0021-people-who-move-like-people.md) | Done (2026-11-26): R1 to R7 (#101); the look of the walk, the trousers at mid and far, and the three changes of the size of R7 (#102) |
-| 0022 | [What a project needs from a set: a task, the finish, one photo, the colors of the clothes](0022-what-a-set-needs.md) | Draft (2026-12-19) |
+| 0022 | [What a project needs from a set: a task, the finish, one photo, the colors of the clothes](0022-what-a-set-needs.md) | In progress (2026-12-19) |

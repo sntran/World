@@ -1,6 +1,6 @@
 # 0022 What a project needs from a set: a task, the finish, one photo, the colors of the clothes
 
-Status: Draft (2026-12-19).
+Status: In progress (2026-12-19: approved by the owner).
 
 ## 1. Goal
 
