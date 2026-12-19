@@ -131,6 +131,11 @@ defmodule World.OrdersAtlasTest do
     for name <- names, do: assert(Set.name(name) == {:ok, hash, "far"})
     assert Set.name("#{hash}/3.glb") == {:ok, hash, "near"} and Set.name("#{hash}.mid.glow.ktx2") == {:ok, hash, "mid"}
     assert Set.name("#{hash}.far.color.gif") == :error and Set.name("#{hash}/0.high.glb") == :error
+    sha = String.duplicate("ab", 32)
+    assert Set.name("#{hash}.photo.#{sha}.jpg") == {:ok, hash, :photo}
+    assert Set.name("#{hash}.photo.#{sha}.ktx2") == {:ok, hash, :photo}
+    assert Set.name("#{hash}.far.photo.#{sha}.png") == :error and Set.name("#{hash}.photo.ab.jpg") == :error
+    assert Set.photo_levels() == ~w(far mid near)
 
     # No such set; a set with a variant that the store does not have; a variant whose order is not good.
     assert Set.files(fresh(), "far") == :none
@@ -173,14 +178,42 @@ defmodule World.OrdersAtlasTest do
     assert length(glbs) == 2 and "#{hash}.far.color.png" in pngs
     assert Enum.all?(pngs, &(&1 =~ ~r/^#{hash}\.far\.(color|normal|finish|glow)\.png$/))
 
+    # (The photo of the skin is a JPEG: not in the atlas, but a file of the set, plan 0022, D3.)
+    photos = for {name, _} <- files, name =~ ~r/^#{hash}\.photo\.[0-9a-f]{64}\.jpg$/, do: name
+    assert photos != [] and length(files) == 2 + length(pngs) + length(photos)
+
     for bin <- glbs do
       json = GLBHelper.json(bin)
       assert [_] = json["skins"]
       assert ["walk", "idle"] -- Enum.map(json["animations"], & &1["name"]) == []
-      {urls, own} = Enum.split_with(json["images"], & &1["uri"])
-      assert urls != [] and Enum.all?(urls, &(String.replace_prefix(&1["uri"], "../", "") in pngs))
-      # (The picture of the skin is a JPEG: the atlas takes the PNG pictures, so it stays in the GLB of each person.)
-      assert Enum.map(own, & &1["mimeType"]) == ["image/jpeg"]
+      # Each image of the GLB is a file of the set: no image in the GLB.
+      assert Enum.all?(json["images"], &(String.replace_prefix(&1["uri"] || "", "../", "") in (pngs ++ photos)))
+      assert Enum.any?(json["images"], &(&1["mimeType"] == "image/jpeg"))
+    end
+  end
+
+  test "an image out of the atlas is one file of the set: two members with the same photo, one file and two URIs (0022, R3)" do
+    # Two women of 30 and 31 years: the same photo of the skin.
+    person = fn age -> %{"blueprint" => "person", "options" => %{"gender" => 0.0, "age" => age}} end
+    {:ok, placed} = Set.place(%{"orders" => [person.(30), person.(31)], "atlas" => true}, "https://w")
+    hash = placed["set"]
+
+    for level <- ~w(mid far) do
+      {:ok, files} = Set.files(hash, level)
+      photos = for {name, bytes} <- files, name =~ ~r/^#{hash}\.photo\./, do: {name, bytes}
+      assert [{photo, bytes}] = photos
+      # (The name has the SHA-256 of the bytes, and the type of the file.)
+      assert photo == "#{hash}.photo.#{Base.encode16(:crypto.hash(:sha256, bytes), case: :lower)}.jpg"
+      assert Set.name(photo) == {:ok, hash, :photo}
+
+      uris =
+        for {name, bin} <- files, String.ends_with?(name, ".glb"), img <- GLBHelper.json(bin)["images"] do
+          # No image in a GLB: each one is a URI of a file of the set.
+          assert Map.has_key?(img, "uri") and not Map.has_key?(img, "bufferView")
+          img["uri"]
+        end
+
+      assert Enum.count(uris, &(&1 == "../" <> photo)) == 2
     end
   end
 
@@ -247,6 +280,32 @@ defmodule World.OrdersAtlasTest do
 
     assert call(conn(:post, "/set?name=#{bad}/0.far.glb", "")).status == 422
     assert call(conn(:get, "/s/#{bad}/0.far.glb")).status == 422
+
+    # A photo that no level of the set has (the balls have no photo): 404, after each level.
+    photo = "#{hash}.photo.#{String.duplicate("ab", 32)}.jpg"
+    assert call(conn(:post, "/set?name=#{photo}", "")).status == 404
+    assert call(conn(:get, "/s/#{photo}")).status == 404
+    assert call(conn(:post, "/set?name=#{bad}.photo.#{String.duplicate("ab", 32)}.png", "")).status == 422
+  end
+
+  test "POST /set and GET /s/ of a photo of a set: the files of the first level that has it (0022, R3)" do
+    person = %{"blueprint" => "person", "options" => %{"gender" => 0.0, "age" => 30}}
+    {:ok, placed} = Set.place(%{"orders" => [person], "atlas" => true}, "https://w")
+    hash = placed["set"]
+    {:ok, files} = Set.files(hash, "far")
+    [{photo, bytes}] = for {name, bytes} <- files, name =~ ~r/\.photo\./, do: {name, bytes}
+
+    # The Worker: the files of the level far, with the photo.
+    conn = call(conn(:post, "/set?name=#{photo}", ""))
+    assert conn.status == 200
+    [index] = Plug.Conn.get_resp_header(conn, "x-world-files")
+    assert index =~ "#{hash}/0.far.glb " and index =~ "#{photo} #{byte_size(bytes)}"
+
+    # The server on a computer: the photo, as a JPEG file; then from the files of the node.
+    got = call(conn(:get, "/s/#{photo}"))
+    assert got.status == 200 and Plug.Conn.get_resp_header(got, "content-type") == ["image/jpeg"]
+    assert got.resp_body == bytes
+    assert call(conn(:get, "/s/#{photo}")).resp_body == bytes
   end
 
   test "the files of a set build one time for all of their requests: 202 while they build, 500 when the build stops" do

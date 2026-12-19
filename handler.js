@@ -38,6 +38,8 @@
 //   files of a set with an atlas (World.Orders.Set): a GLB of each
 //   variant with no image, and the images of the atlas of the level. The
 //   VM builds all of the files of a level at one time; they go into R2.
+//   /s/SET.photo.SHA.EXT (.png, .jpg or .ktx2): an image out of the atlas
+//   (a photo), one file for the members and the levels that have it.
 // - GET /o/HASH.elements.json (and .mid.elements.json, .far.elements.json):
 //   the parts list of the model at a level (World.Elements): each part
 //   with its key and its place. The factory does not join the parts.
@@ -413,11 +415,14 @@ async function model(request, env, vm, commit, url, blueprint, [, level, kind, t
   return send(request, await env.ORDERS.get(buildKey(commit, hash, level, kind)), commit, hash, type);
 }
 
-// The name of a file of a set with an atlas (World.Orders.Set.name/1): the GLB of a variant, or an
-// image of the atlas of a level.
-export const SET_FILE = /^[0-9a-f]{32}(\/\d{1,2}(\.(mid|far))?\.glb|(\.(mid|far))?\.(color|normal|finish|glow)\.(png|ktx2))$/;
+// The name of a file of a set with an atlas (World.Orders.Set.name/1): the GLB of a variant, an
+// image of the atlas of a level, or a photo of the set (an image out of the atlas, with the SHA-256 of
+// its bytes: plan 0022, D3).
+export const SET_FILE =
+  /^[0-9a-f]{32}(\/\d{1,2}(\.(mid|far))?\.glb|(\.(mid|far))?\.(color|normal|finish|glow)\.(png|ktx2)|\.photo\.[0-9a-f]{64}\.(png|jpg|ktx2))$/;
 
-const setType = (name) => (name.endsWith('.glb') ? 'model/gltf-binary' : name.endsWith('.png') ? 'image/png' : 'image/ktx2');
+const setType = (name) =>
+  name.endsWith('.glb') ? 'model/gltf-binary' : name.endsWith('.png') ? 'image/png' : name.endsWith('.jpg') ? 'image/jpeg' : 'image/ktx2';
 
 // A file of a set with an atlas: from R2, else the VM builds all of the files of its level at one
 // time (POST /set: their bytes one after the other, and the name and the size of each in

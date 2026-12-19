@@ -93,6 +93,12 @@ export function vm() {
       const name = url.searchParams.get('name');
       if (!name.startsWith(SET)) return Response.json({ errors: [{ path: '', message: 'no such file of a set' }] }, { status: 404 });
       if (name.includes('.mid.')) return Response.json({ building: 'set' }, { status: 202, headers: { 'retry-after': '15' } });
+      // (A photo of the set: in the files of the first level that has it, with the files of that level.)
+      if (name.includes('.photo.')) {
+        return new Response('glTF 0far.colorphoto', {
+          headers: { 'x-world-files': `${SET}/0.far.glb 6,${SET}.far.color.png 9,${SET}.photo.${'ab'.repeat(32)}.jpg 5` },
+        });
+      }
       return new Response('glTF 0far.color', { headers: { 'x-world-files': `${SET}/0.far.glb 6,${SET}.far.color.png 9` } });
     }
     if (url.pathname === '/mcp') {

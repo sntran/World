@@ -399,8 +399,11 @@ test('GET /o/ builds a file one time, then serves it from R2, with an ETag', asy
 });
 
 test('GET /s/ of a set with an atlas: the VM builds the files of the level one time, and each goes into R2', async () => {
-  for (const name of [`${SET}/0.glb`, `${SET}/12.mid.glb`, `${SET}.far.glow.ktx2`, `${SET}.color.png`]) assert.ok(SET_FILE.test(name), name);
-  for (const name of [`${SET}/0.png`, `${SET}.far.glb`, `${SET}/123.glb`, `${SET}.far.color.jpg`, 'x.glb']) assert.ok(!SET_FILE.test(name), name);
+  const sha = 'ab'.repeat(32);
+  for (const name of [`${SET}/0.glb`, `${SET}/12.mid.glb`, `${SET}.far.glow.ktx2`, `${SET}.color.png`, `${SET}.photo.${sha}.jpg`, `${SET}.photo.${sha}.png`])
+    assert.ok(SET_FILE.test(name), name);
+  for (const name of [`${SET}/0.png`, `${SET}.far.glb`, `${SET}/123.glb`, `${SET}.far.color.jpg`, 'x.glb', `${SET}.photo.${sha.slice(2)}.jpg`, `${SET}.mid.photo.${sha}.png`, `${SET}.photo.${sha}.gif`])
+    assert.ok(!SET_FILE.test(name), name);
 
   const env = { ORDERS: bucket() };
   const v = vm();
@@ -422,6 +425,13 @@ test('GET /s/ of a set with an atlas: the VM builds the files of the level one t
   assert.equal(later.headers.get('retry-after'), '15');
   assert.equal((await handler(req(`/s/${HASH}/0.glb`), env, { vm: v, commit: 'c1' })).status, 404);
   assert.equal((await handler(req(`/s/${SET}.txt`), env, { vm: v, commit: 'c1' })).status, 404);
+
+  // A photo of the set (plan 0022, D3): a JPEG file of its own, into R2.
+  const photo = await handler(req(`/s/${SET}.photo.${sha}.jpg`), env, { vm: v, commit: 'c2' });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await photo.text(), 'photo');
+  assert.equal(env.ORDERS.items.has(`builds/c2/s/${SET}.photo.${sha}.jpg`), true);
 });
 
 test('GET /o/ of a model of the catalog with no change gives the file of the site with no build, also to a public caller', async () => {

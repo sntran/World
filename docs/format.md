@@ -3068,7 +3068,8 @@ The tests of the rules use small models of their own
     same other values (the color, the alpha, the occlusion) become one
     material, `atlas` (and `atlas_2`, ... for other values): one draw
     call for each. A material with no image (glass, a plain color) and a
-    texture that repeats stay as they are;
+    texture that repeats or a photo stay as they are (in a set, each of
+    their images is a file of the set, below);
   - the finish of a material of the atlas (plan 0022, D2): when a member
     of its group has a finish image, the material refers to the finish
     image of the atlas, with the factors of roughness and metal 1. When
@@ -3103,7 +3104,14 @@ The tests of the rules use small models of their own
   `MultiMesh` of Godot) takes the material `atlas` of one of them for
   all. The GLB of a variant of a set refers to the images of the atlas by
   their URLs (`uri`, relative to the GLB: `../SET.far.color.png`), not in
-  its own bytes: a project loads each image one time.
+  its own bytes: a project loads each image one time. An image of a
+  material out of the atlas (a photo, such as the skin of a person, or a
+  texture that repeats) is one file of the set too (plan 0022, D3):
+  `SET.photo.SHA.EXT`, with the SHA-256 of its bytes (64 hex digits) and
+  the extension of its type (`png`, `jpg` or `ktx2`), with no level: the
+  members and the levels with the same image have one file, and each GLB
+  refers to it by its URL (`../SET.photo.SHA.jpg`). So the GLB of a
+  variant of a set has no image in its own bytes.
 - **The images of KTX2** (plan 0020, D14). An order or a set with
   `"images": "ktx2"` has its images as KTX2 files with Basis Universal
   (`World.KTX2`): the GLB has `KHR_texture_basisu` in `extensionsUsed`

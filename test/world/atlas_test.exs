@@ -6,6 +6,8 @@ defmodule World.AtlasTest do
   alias World.Scene
   alias World.Scene.{Node, Primitive}
 
+  doctest World.Atlas
+
   # An image of one color, `side` texels on a side (`{r, g, b}` or `{r, g, b, a}`).
   defp solid(side, color) do
     texel = color |> Tuple.to_list() |> :binary.list_to_bin()
@@ -284,6 +286,50 @@ defmodule World.AtlasTest do
     # The square of the other model is the third (32 at x 96): its UVs go there.
     [%Node{primitives: [p, _]}] = b.nodes
     assert p.uvs == [{0.75, 0.0}, {1.0, 0.0}, {0.75, 0.25}]
+  end
+
+  test "an image out of the atlas is one file of the set: one file for the members with the same image (0022, D3)" do
+    photo = {"image/jpeg", "a photo"}
+    sha = Base.encode16(:crypto.hash(:sha256, "a photo"), case: :lower)
+    skin = %{"image" => photo, "normal_image" => solid(16, {128, 128, 255}), "color" => [255, 255, 255]}
+    skin = Map.merge(skin, %{"roughness" => 0.5, "metalness" => 0.0})
+    tiled = Map.put(baked(solid(16, {1, 1, 1}), false), "image_transform", %{"scale" => [2.0, 2.0]})
+
+    one = %Scene{
+      materials: %{skin: skin, tiled: tiled, glass: house().materials.glass},
+      nodes: [%Node{primitives: [tri(:skin), tri(:tiled), tri(:glass)]}]
+    }
+
+    other = %Scene{materials: %{skin: skin}, nodes: [%Node{primitives: [tri(:skin)]}]}
+
+    uri = fn
+      {:photo, sha}, ext -> "../set.photo.#{sha}.#{ext}"
+      map, ext -> "../set.#{Atlas.names()[map]}.#{ext}"
+    end
+
+    # With a house in the atlas, and with no atlas at all.
+    for scenes <- [[house(), one, other], [one, other]] do
+      {out, images} = Atlas.scenes(scenes, uri: uri)
+      [a, b] = Enum.take(out, -2)
+      # The photo is one file for the two scenes: the same URI in each.
+      assert images[{:photo, sha}] == photo
+      assert a.materials.skin["image"] == {:uri, "../set.photo.#{sha}.jpg", "image/jpeg"}
+      assert b.materials.skin == a.materials.skin
+      {"image/png", normal} = skin["normal_image"]
+      normal_sha = Base.encode16(:crypto.hash(:sha256, normal), case: :lower)
+      assert a.materials.skin["normal_image"] == {:uri, "../set.photo.#{normal_sha}.png", "image/png"}
+      # (A texture that repeats is a file too; a material with no image stays as it is.)
+      assert {:uri, "../set.photo." <> _, "image/png"} = a.materials.tiled["image"]
+      assert a.materials.glass == house().materials.glass
+      photos = for {{:photo, _}, _} <- images, do: 1
+      assert length(photos) == 3
+
+      for scene <- out, do: assert(Enum.all?(GLBHelper.json(GLB.encode(scene))["images"], &is_map_key(&1, "uri")))
+    end
+
+    # With no URI: the images stay in each GLB.
+    assert Atlas.scenes([one, other]) == {[one, other], %{}}
+    assert Atlas.ext("image/png") == "png" and Atlas.ext("image/ktx2") == "ktx2"
   end
 
   test "the images of an atlas as KTX2: each one a file of KTX2, and the GLB needs KHR_texture_basisu (R16, D14)" do
