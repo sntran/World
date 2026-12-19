@@ -24,7 +24,10 @@ defmodule World.Service do
     `{"errors"}`; 503 when the store failed.
   - `GET /s/NAME`: a file of a set with an atlas, for the server on a
     computer: from the files of the node, else the node builds the files
-    of its level and keeps them.
+    of its level and keeps them. A photo of the set
+    (`SET.photo.SHA.EXT`, plan 0022, D3) has no level: the files of the
+    first level that has it (far, then mid, then near), for this and for
+    `POST /set`.
   - `POST /build?level=near&file=glb`: an order in the body, or
     `&hash=HASH` with no body for an order of `POST /orders` (404 when
     the store has no order of the hash). 200 with the file
@@ -140,6 +143,7 @@ defmodule World.Service do
     "flat" => "model/gltf-binary",
     "light" => "model/gltf-binary",
     "png" => "image/png",
+    "jpg" => "image/jpeg",
     "ktx2" => "image/ktx2"
   }
 
@@ -237,8 +241,10 @@ defmodule World.Service do
   post "/set" do
     conn = fetch_query_params(conn)
 
-    with {:ok, hash, level} <- Set.name(Map.get(conn.query_params, "name", "")),
-         {:ok, files} <- set_files(conn, hash, level) do
+    name = Map.get(conn.query_params, "name", "")
+
+    with {:ok, hash, level} <- Set.name(name),
+         {:ok, _level, files} <- files_with(conn, hash, level, name) do
       index = Enum.map_join(files, ",", fn {name, bytes} -> "#{name} #{byte_size(bytes)}" end)
 
       conn
@@ -258,18 +264,23 @@ defmodule World.Service do
     with {:ok, hash, level} <- Set.name(name) do
       file = fn n -> "s" <> String.replace(String.replace_prefix(n, hash, ""), "/", "") end
       kind = name |> String.split(".") |> List.last()
+      # (A photo is in the files of each level that has it.)
+      levels = if level == :photo, do: Set.photo_levels(), else: [level]
 
-      with {:ok, entry} <- Files.get(hash, level, file.(name)),
-           true <- Files.fresh?(entry) do
-        send_entry(conn, entry, hash, kind, false)
+      kept =
+        Enum.find_value(levels, fn l ->
+          with {:ok, entry} <- Files.get(hash, l, file.(name)), true <- Files.fresh?(entry), do: entry, else: (_ -> nil)
+        end)
+
+      if kept do
+        send_entry(conn, kept, hash, kind, false)
       else
-        _ ->
-          with {:ok, files} <- set_files(conn, hash, level) do
-            entries = for {n, bytes} <- files, into: %{}, do: {n, Files.put(hash, level, file.(n), bytes)}
-            if entries[name], do: send_entry(conn, entries[name], hash, kind, false), else: set_error(conn, :none)
-          else
-            other -> set_error(conn, other)
-          end
+        with {:ok, level, files} <- files_with(conn, hash, level, name) do
+          entries = for {n, bytes} <- files, into: %{}, do: {n, Files.put(hash, level, file.(n), bytes)}
+          if entries[name], do: send_entry(conn, entries[name], hash, kind, false), else: set_error(conn, :none)
+        else
+          other -> set_error(conn, other)
+        end
       end
     else
       other -> set_error(conn, other)
@@ -369,6 +380,21 @@ defmodule World.Service do
       {:ok, entry} -> {:ok, entry.body}
       :error -> {:error, World.Elements.stopped()}
     end
+  end
+
+  # The files of a set with an atlas that have a file (`Set.name/1`): `{:ok, level, files}`. A photo
+  # (`:photo`) is in the files of each level that has it: the first of `Set.photo_levels/0` with it.
+  defp files_with(conn, hash, :photo, name) do
+    Enum.reduce_while(Set.photo_levels(), :none, fn level, none ->
+      case set_files(conn, hash, level) do
+        {:ok, files} -> if List.keymember?(files, name, 0), do: {:halt, {:ok, level, files}}, else: {:cont, none}
+        other -> {:halt, other}
+      end
+    end)
+  end
+
+  defp files_with(conn, hash, level, _name) do
+    with {:ok, files} <- set_files(conn, hash, level), do: {:ok, level, files}
   end
 
   # The files of a set with an atlas at a level, in the line: one build for all of them (a second

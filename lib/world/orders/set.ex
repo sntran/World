@@ -184,18 +184,25 @@ defmodule World.Orders.Set do
   The hash and the level of a file of a set with an atlas (`/s/NAME`):
   `{:ok, hash, level}` for the GLB of a variant (`SET/I.glb`,
   `SET/I.mid.glb`, `SET/I.far.glb`) or an image of the atlas
-  (`SET.color.png`, `SET.far.glow.ktx2`, ...), else `:error`.
+  (`SET.color.png`, `SET.far.glow.ktx2`, ...); `{:ok, hash, :photo}` for
+  an image out of the atlas (`SET.photo.SHA.EXT`, plan 0022, D3), which
+  the files of each level that has it give; else `:error`.
   """
   def name(name) do
     glb = Regex.run(~r"\A([0-9a-f]{32})/\d{1,2}(?:\.(mid|far))?\.glb\z", name)
     image = Regex.run(~r"\A([0-9a-f]{32})(?:\.(mid|far))?\.(?:color|normal|finish|glow)\.(?:png|ktx2)\z", name)
+    photo = Regex.run(~r"\A([0-9a-f]{32})\.photo\.[0-9a-f]{64}\.(?:png|jpg|ktx2)\z", name)
 
-    case glb || image do
-      [_, hash] -> {:ok, hash, "near"}
-      [_, hash, level] -> {:ok, hash, level}
-      nil -> :error
+    case {glb || image, photo} do
+      {nil, [_, hash]} -> {:ok, hash, :photo}
+      {[_, hash], _} -> {:ok, hash, "near"}
+      {[_, hash, level], _} -> {:ok, hash, level}
+      {nil, nil} -> :error
     end
   end
+
+  @doc "The levels whose files can have a photo, in the order to build them (the least work first)."
+  def photo_levels, do: ~w(far mid near)
 
   @doc """
   The files of a set with an atlas at a level (`"near"`, `"mid"` or
@@ -221,13 +228,16 @@ defmodule World.Orders.Set do
          %{"set" => hashes, "images" => images} = JSON.decode!(json),
          {:ok, scenes} <- scenes(hashes, level) do
       # (A GLB of a variant is at /s/SET/I.LEVEL.glb, an image at /s/SET.LEVEL.MAP.EXT.)
-      uri = fn m, ext -> "../#{hash}#{suffix}.#{Atlas.names()[m]}.#{ext}" end
-      {scenes, maps} = Atlas.scenes(scenes, images: images, uri: uri)
-      glbs = for {scene, i} <- Enum.with_index(scenes), do: {"#{hash}/#{i}#{suffix}.glb", GLB.encode(scene)}
+      # (A photo, an image out of the atlas, is at /s/SET.photo.SHA.EXT with no level: one file for the
+      # levels that have it.)
+      name = fn
+        {:photo, sha}, ext -> "#{hash}.photo.#{sha}.#{ext}"
+        m, ext -> "#{hash}#{suffix}.#{Atlas.names()[m]}.#{ext}"
+      end
 
-      pictures =
-        for {m, {mime, bytes}} <- Enum.sort(maps),
-            do: {"#{hash}#{suffix}.#{Atlas.names()[m]}.#{if(mime == "image/ktx2", do: "ktx2", else: "png")}", bytes}
+      {scenes, maps} = Atlas.scenes(scenes, images: images, uri: &("../" <> name.(&1, &2)))
+      glbs = for {scene, i} <- Enum.with_index(scenes), do: {"#{hash}/#{i}#{suffix}.glb", GLB.encode(scene)}
+      pictures = for {m, {mime, bytes}} <- Enum.sort(maps), do: {name.(m, Atlas.ext(mime)), bytes}
 
       {:ok, glbs ++ pictures}
     else

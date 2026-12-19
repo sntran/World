@@ -236,6 +236,19 @@ defmodule World.People.Data do
   end
 
   @doc """
+  The path of the light map of the texture of an item of clothes of
+  MakeHuman (`scripts/lights.py`: `NAME.light.png`, gray, its median 235),
+  or nil (a garment of World has none). At near an item with a color in
+  its order has it in place of its texture (plan 0022, D5).
+  """
+  def light(name) do
+    cached({:light_map, name}, fn ->
+      path = Path.join([dir(), "clothes", name <> ".light.png"])
+      if Files.exists?(path), do: path
+    end)
+  end
+
+  @doc """
   The point of the body under each point of the helpers "tights" and
   "skirt" of the base mesh: the nearest point of the group "body" at
   rest. A cloth that fits only to a helper (`elvs_hooded_sweat_jacket1`)

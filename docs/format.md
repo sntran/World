@@ -218,6 +218,19 @@ The build writes three levels of each model:
   A monument (a statue of 32 m, seen up close and from far) can have
   100,000 in the near level, 12,000 in the mid level and 300 in the far
   level (plan 0004, D2). A test of each model checks it.
+- A level with no maps (no image in its materials: "The look of a level
+  with no maps" below, the flat and the light look, a far level of a
+  house with no bake) has colors at its points, no UVs (`TEXCOORD_0`)
+  and no tangents (`TANGENT`). So does each primitive whose material has
+  no image in a level with maps (a garment with no map next to the photo
+  of the skin of a person at mid). The GLB writer gives tangents only to
+  a primitive with UVs and a normal image. An importer must not make
+  tangents for a primitive with no UVs: they need UVs. In Godot, set
+  `meshes/ensure_tangents=false` in the import of such a file (`.import`
+  of the GLB, or the default of the project): the import of Godot makes
+  tangents by default, and each mesh with no UVs gives the error "UVs
+  are required to generate tangents" (plan 0022, D4; 572 errors in the
+  game Vũng Tàu).
 
 ## A house
 
@@ -1066,6 +1079,10 @@ edges, metal and light.
   with no alpha and no finish: it has the look only in its maps. The flat
   look (`look: flat`, and the file `flat` of an order) has no alpha, no
   `_FINISH` and no `_LIGHT`.
+
+Such a level has no UVs and no tangents: an importer must not make
+tangents for it (in Godot: `meshes/ensure_tangents=false`; "The levels
+of detail" above).
 
 An app with no shader of its own draws such a model opaque: the alpha
 of `COLOR_0` does not change the material (glTF with the alpha mode
@@ -1935,8 +1952,9 @@ At mid and far, the faces under clothes have the colors of the
 clothes: an item of MakeHuman with a texture of many colors (blue
 overalls over a white shirt) gives each point the color of the swatch of
 its texture (`NAME.swatch.png`, 64 by 64 texels, `scripts/swatches.py`)
-at the place of the item over that point, tinted by the color of the
-order as at near, and its material is white; a garment of World is of
+at the place of the item over that point (with a color in the order:
+the color of the order with the light of the swatch, below), and its
+material is white; a garment of World is of
 one fabric, and its material has its color. The ground is under the
 lowest point that shows at near (a heel of the body under the sole of a
 shoe does not count). Each point of the sole of a foot goes to the
@@ -1966,11 +1984,32 @@ The colors of a person (`hair_color`, `clothes_colors`):
   factor of its material is the color of the hair: the color of the
   order, or the mean color of the texture before it became gray. A color
   lighter than 200 in a channel stays at 200 in that channel.
-- At mid and far, an item of the clothes has the color of the order in
-  place of its mean color.
-- At near, the color of an item is a tint of its texture: the factor is
-  the color of the order over the mean color of the texture, at most 1.
-  A tint can only make a texture darker.
+- The color of an item of the clothes in the order is the main color of
+  the item at each level (plan 0022, D5). The texture of an item of
+  MakeHuman gives only the light of the color (a seam, a stripe, the
+  shadow of a fold), not its hues: at a point, the color of the order in
+  linear light times the luminance of the texture there over the median
+  luminance of the texture at the UVs of the item, at 0.85 to 1.2 of it,
+  and at most 1 in each channel.
+  - At mid and far, each point of the item has that color, from the
+    swatch.
+  - At near, the item has its light map in place of its texture
+    (`NAME.light.png`, gray, `scripts/lights.py`): the light of the
+    texture as above, over 1.2, so its median is 235 (of 255). The factor
+    of its material is the color of the order over 235, at most 255 in
+    each channel, as for a hair (`tint_base` is 235).
+  - An item with no color in the order keeps the colors of its texture
+    (at near, its texture; at mid and far, its swatch).
+  - A garment of World is of one fabric: at mid and far its material has
+    the color of the order; at near the factor of its material is the
+    color of the order over the mean color of its texture, at most 1.
+- The check of D5 (`World.People.Colors`, and its test of each garment
+  at each level): the median of the colors of an item (at its points, or
+  of its texture at the UVs of its points) has a brightness (the relative
+  luminance, ITU-R BT.709, in linear light) of 80 % to 125 % of the
+  brightness of the color of the order, and the hue of the order within
+  15° (HSV) when the saturation of the order is 0.2 or more. Run
+  `mix test test/world/people/colors_garments_test.exs`.
 
 The options of each item of the clothes (`clothes_options`, a list in
 the order of `clothes`, as `clothes_colors`; `World.Sewing.garment/2`).
@@ -3027,15 +3066,28 @@ The tests of the rules use small models of their own
   - a material of a bake (an image of color with no repeat, and its other
     maps of the same side) goes into the atlas. The materials with the
     same other values (the color, the alpha, the occlusion) become one
-    material, `atlas` (and `atlas_2`, ... for other values), with the
-    factors of roughness and metal 1: one draw call for each. A material
-    with no image (glass, a plain color) and a texture that repeats stay
-    as they are;
+    material, `atlas` (and `atlas_2`, ... for other values): one draw
+    call for each. A material with no image (glass, a plain color) and a
+    texture that repeats or a photo stay as they are (in a set, each of
+    their images is a file of the set, below);
+  - the finish of a material of the atlas (plan 0022, D2): when a member
+    of its group has a finish image, the material refers to the finish
+    image of the atlas, with the factors of roughness and metal 1. When
+    no member of its group has a finish image, the members with the same
+    roughness and metal are one group, and the material has their
+    roughness and their metal as its factors, with no finish image (in
+    glTF a factor with no texture is the value of the surface: a factor
+    of 1 with no texture is a full metal). A member with no roughness or
+    metal has 0.6 and 0.0, as its texel in a finish image. A level where
+    no member has a finish image has no finish image: in a set of `man`
+    and `woman` of the catalog, each material of the atlas at mid and far
+    has the factors of its members (the roughness 0.75, no metal: a
+    measure of the files of plan 0022);
   - the atlas has one image of each map: the color, the normal, the
-    finish, and the glow when a part has one. A part with no map of a kind
-    has its values there: a flat normal, the finish of its factors (the
-    occlusion 1), and black for the glow (no light). The materials with
-    the same images share one square;
+    finish and the glow, each when a part has one (the color always). A
+    part with no map of a kind has its values there: a flat normal, the
+    finish of its factors (the occlusion 1), and black for the glow (no
+    light). The materials with the same images share one square;
   - each image is a square with a side of a power of 2, at a multiple of
     its side in the atlas, the largest first (a buddy allocation), in the
     smallest square of a side of a power of 2 that holds them: so a level
@@ -3052,7 +3104,14 @@ The tests of the rules use small models of their own
   `MultiMesh` of Godot) takes the material `atlas` of one of them for
   all. The GLB of a variant of a set refers to the images of the atlas by
   their URLs (`uri`, relative to the GLB: `../SET.far.color.png`), not in
-  its own bytes: a project loads each image one time.
+  its own bytes: a project loads each image one time. An image of a
+  material out of the atlas (a photo, such as the skin of a person, or a
+  texture that repeats) is one file of the set too (plan 0022, D3):
+  `SET.photo.SHA.EXT`, with the SHA-256 of its bytes (64 hex digits) and
+  the extension of its type (`png`, `jpg` or `ktx2`), with no level: the
+  members and the levels with the same image have one file, and each GLB
+  refers to it by its URL (`../SET.photo.SHA.jpg`). So the GLB of a
+  variant of a set has no image in its own bytes.
 - **The images of KTX2** (plan 0020, D14). An order or a set with
   `"images": "ktx2"` has its images as KTX2 files with Basis Universal
   (`World.KTX2`): the GLB has `KHR_texture_basisu` in `extensionsUsed`

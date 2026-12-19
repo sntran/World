@@ -82,3 +82,8 @@ again.
   `clothes/NAME.swatch.png`: the texture at 64 by 64 texels, for the
   colors of the clothes of a person at mid and far
   (`python3 -I scripts/swatches.py`, with Pillow).
+- Each item of clothes of MakeHuman with a texture has a light map,
+  `clothes/NAME.light.png`: the light of the texture in gray (its
+  luminance over the median at the UVs of the item, at 0.85 to 1.2, over
+  1.2), for an item with a color in its order at near (plan 0022, D5;
+  `python3 -I scripts/lights.py`, with Pillow).

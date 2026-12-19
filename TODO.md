@@ -77,6 +77,13 @@ I decide about each idea. An idea that I accept goes into the steps of
 - **Decals and lights.** A texture or a printed panel on the paint (the
   stripe and the star of life of an ambulance, a sign), and materials
   that glow (lamps, the light bar).
+- **The trim of a garment with a color (plan 0022, audit 1).** With D5
+  of plan 0022, the color of an order goes to each part of a garment of
+  MakeHuman: a belt, a buckle, a chain, a sole, a stripe, a collar. A
+  real garment has the color on its main fabric, and its trim keeps its
+  own color. A garment of two parts (a top and trousers in one item, as
+  `female_sportsuit01`) is a question of its own: which part takes the
+  color.
 
 ## From the development
 

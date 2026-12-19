@@ -969,7 +969,7 @@ defmodule World.People.Human do
           for({role, a} <- mouth, do: {role, Map.merge(textured(a.texture, false), mouth_color(role))}) ++
           for(
             {role, a, mat} <- assets,
-            do: {role, a |> textured_item(mat, role) |> tint(a, o) |> unprinted(a)}
+            do: {role, item_material(role, a, mat, o)}
           )
       )
 
@@ -1005,11 +1005,12 @@ defmodule World.People.Human do
     covers = Enum.map(clothes, &{&1, grow(cover(&1), ring)})
     # At far the scalp has the color of the hair: the points under the
     # hair, and the points under a short cut (the mesh of long hair is not
-    # near each point of the scalp).
+    # near each point of the scalp). The hair is under the clothes (layer
+    # 0): a hat over the hair shows at far (plan 0022, D5).
     covers =
       if level == :far and o.hair do
         cap = cover(Data.asset("hair", Data.name!("hair", "short03")))
-        [{Data.asset("hair", o.hair), MapSet.union(cover(Data.asset("hair", o.hair)), cap)} | covers]
+        [{%{Data.asset("hair", o.hair) | layer: 0}, MapSet.union(cover(Data.asset("hair", o.hair)), cap)} | covers]
       else
         covers
       end
@@ -1270,7 +1271,7 @@ defmodule World.People.Human do
   end
 
   # The colors of the points of the loose part of an item: its print, or the swatch of its texture at its
-  # UVs (tinted by the color of the order, as `point_colors/4`), or nil (the color of its material).
+  # UVs (in the color of the order, as `point_colors/4`: `dye/2`), or nil (the color of its material).
   defp item_colors(%{print: %{} = print} = c, _o) do
     base = Data.base().points
     fn v -> List.to_tuple(World.Sewing.print(print, at_rest(elem(c.fit.refs, v), base))) end
@@ -1289,25 +1290,64 @@ defmodule World.People.Human do
               into: %{},
               do: {v, elem(c.mesh.uvs, t)}
 
-        factor = tint_factor(c, o)
-        &swatch_color(sw, Map.get(uv, &1), factor, c)
+        dye = dye(c, o)
+        &dye.(if(uv = Map.get(uv, &1), do: sample(sw, uv), else: List.to_tuple(c.color)))
     end
   end
 
-  # The color of a swatch at a UV (the mean color of the item with no UV), by a factor.
-  defp swatch_color(sw, uv, factor, c) do
-    if(uv, do: sample(sw, uv), else: List.to_tuple(c.color))
-    |> Tuple.to_list()
-    |> Enum.zip_with(factor, &min(255, round(&1 * &2)))
-    |> List.to_tuple()
-  end
+  # The least and the most light of a point of an item with a color in its order, over its median. D5 of
+  # plan 0022 gives 80 % to 125 % for the median color of the garment; these limits are 5 % in from them,
+  # for the rounding of a color to 8 bits and the mean of the colors of a level with fewer points.
+  @light {0.85, 1.2}
 
-  # The factor of the color of an order for an item over its mean color.
-  defp tint_factor(c, o) do
+  # The color of a point of an item from the color of its swatch there (plan 0022, D5). With no color in
+  # the order: the color of the swatch. With a color in the order, it is the main color of the item: the
+  # texture gives only its light, not its hue. The color of the point is the color of the order in linear
+  # light times the luminance of the swatch there over the median luminance of the item (`light/1`), at
+  # 0.85 to 1.2 of it (`@light`), and never over 1 in a channel: so each point has the hue of the order and
+  # a brightness of 85 % to 120 % of it, and the pattern (a seam, a stripe, a shadow of a fold) shows as a
+  # little light or shade. (A tint of the texture by the color of the order over the mean of the texture
+  # kept the hues and the dark parts of the texture: the blue top and the black trousers of
+  # `female_sportsuit01` in a red order were near black with red streaks, W5 of Vũng Tàu.)
+  defp dye(c, o) do
     case Map.fetch(o.colors, c.name) do
-      {:ok, rgb} -> Enum.zip_with(rgb, c.color, &(&1 / max(&2, 1)))
-      :error -> [1.0, 1.0, 1.0]
+      {:ok, rgb} ->
+        order = Enum.map(rgb, &to_linear/1)
+        top = 1 / Enum.max([1.0e-6 | order])
+        ref = light(c)
+        {low, high} = @light
+
+        fn color ->
+          k = (luminance(color) / ref) |> max(low) |> min(high) |> min(top)
+          order |> Enum.map(&to_srgb(&1 * k)) |> List.to_tuple()
+        end
+
+      :error ->
+        fn color -> color |> Tuple.to_list() |> Enum.map(&min(255, round(&1))) |> List.to_tuple() end
     end
+  end
+
+  # The median luminance (linear light) of the swatch of an item at the UVs of its points: the light of
+  # the cloth, not of the empty texels round the charts of the texture.
+  defp light(c) do
+    Data.cached({:light, c.name}, fn ->
+      sw = swatch(c)
+      lights = c.mesh.uvs |> Tuple.to_list() |> Enum.map(&luminance(sample(sw, &1))) |> Enum.sort()
+      max(Enum.at(lights, div(length(lights), 2)), 1.0e-4)
+    end)
+  end
+
+  # The relative luminance (ITU-R BT.709, linear light) of a color of sRGB (0 to 255).
+  defp luminance({r, g, b}), do: 0.2126 * to_linear(r) + 0.7152 * to_linear(g) + 0.0722 * to_linear(b)
+
+  defp to_linear(c) do
+    c = c / 255
+    if c <= 0.04045, do: c / 12.92, else: :math.pow((c + 0.055) / 1.055, 2.4)
+  end
+
+  defp to_srgb(l) do
+    c = if l <= 0.0031308, do: l * 12.92, else: 1.055 * :math.pow(l, 1 / 2.4) - 0.055
+    min(255, round(c * 255))
   end
 
   # The hair and the eyes at far, in few faces. The scalp has the color of
@@ -1550,7 +1590,7 @@ defmodule World.People.Human do
   # The color of each point of the proxy under an item at mid and far (for `mesh/8`), from the swatch of
   # its texture: the mean of the swatch at the places (UV) of the points of the item over the body points
   # of the point, or over their neighbors when the item has no point over them. An order with a color of
-  # the item tints them, as at near (`tint/3`). An item with no swatch (a garment of World, of one
+  # the item gives its color, with the light of the swatch (`dye/2`). An item with no swatch (a garment of World, of one
   # fabric: one color) gives nil: it keeps the color of its material.
   defp point_colors(nil, _proxy, _o, _ring), do: nil
 
@@ -1568,7 +1608,7 @@ defmodule World.People.Human do
       sw ->
         over = items_over(c)
         mean = List.to_tuple(c.color)
-        factor = tint_factor(c, o)
+        dye = dye(c, o)
 
         fn v ->
           {body, _, _} = elem(proxy.fit.refs, v)
@@ -1577,9 +1617,7 @@ defmodule World.People.Human do
             [] -> mean
             uvs -> uvs |> Enum.map(&sample(sw, &1)) |> Vec.mean()
           end
-          |> Tuple.to_list()
-          |> Enum.zip_with(factor, &min(255, round(&1 * &2)))
-          |> List.to_tuple()
+          |> dye.()
         end
     end
   end
@@ -2192,6 +2230,22 @@ defmodule World.People.Human do
   defp alpha(role, a), do: a.transparent or role == :hair
 
   defp textured_item(a, mat, role), do: textured((mat || a).texture, alpha(role, a))
+
+  # The median of a light map (`scripts/lights.py`): 1 / 1.2 in linear light, so a texel has at most 1.2
+  # times the light of the median.
+  @light_gray 235
+
+  # The material of an asset at near. An item of MakeHuman with a color in its order (and no print) has
+  # its light map (`Data.light/1`): the light of its texture, gray, with a median of `@light_gray`; the
+  # color of the order is its factor, as for a gray hair (plan 0022, D5). Another asset has its texture,
+  # tinted (`tint/3`).
+  defp item_material(role, a, mat, o) do
+    light = Map.has_key?(o.colors, a.name) and !a[:print] and Data.light(a.name)
+
+    if light,
+      do: light |> textured(alpha(role, a)) |> tint(%{a | gray: @light_gray}, o),
+      else: a |> textured_item(mat, role) |> tint(a, o) |> unprinted(a)
+  end
 
   # The colors of the points of an item with a print (or nil): the print at the place on the base mesh at
   # rest of each point (`World.Sewing.print/2`), over the mean color of the texture of the item, so the
