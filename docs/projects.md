@@ -141,7 +141,12 @@ its plan 0023, R3, and plan 0027, D4):
 A check in CI compares each file with the lock, with no network. A new
 lock comes in one commit, after a look at the models. To build the same
 files with no factory, clone World at the commit of the lock and use
-`mix world.order` (`docs/factory.md`, "The server on a computer").
+`mix world.order` (`docs/factory.md`, "The server on a computer"). For
+a set with an atlas, `mix world.set SET.json DIR LEVEL...` (plan 0022,
+D1) writes the files of `/s/` in `DIR` with the same names and bytes
+(the GLB of each variant at each level, the images of the atlas, the
+photos), and the answer of `POST /sets` as `DIR/SET.json`; it prints the
+hash of the set.
 
 ## A builder in a workspace
 
