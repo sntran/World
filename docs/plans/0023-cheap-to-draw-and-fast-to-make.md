@@ -1,6 +1,6 @@
 # 0023 Cheap to draw and fast to make: more models in a game, and a shorter wait for each
 
-Status: In progress (2026-12-24).
+Status: In progress (2026-12-24). R1 to R6 are done, with their tests (section 8). R7 waits for the full suite and the CI.
 
 ## 1. Goal
 
@@ -135,3 +135,8 @@ In Godot 4.8, the import gives one
 `ConvexPolygonShape3D` for each hull, on the node or on the bone of its
 part, also with `"draws": "one"` and `"compress": "meshopt"` (six
 models).
+
+Step 6 (2026-12-24), the end checks. The validator of Khronos has no
+message for 40 files with hulls. The check of the shapes against `main`
+has 23 changed models (the far level of the animals, step 2) and no
+level that is worse.
