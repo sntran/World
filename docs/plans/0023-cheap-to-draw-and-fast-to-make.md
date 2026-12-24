@@ -1,0 +1,71 @@
+# 0023 Cheap to draw and fast to make: more models in a game, and a shorter wait for each
+
+Status: In progress (2026-12-24).
+
+## 1. Goal
+
+A game can put more things of World on the screen at one time, and a project waits less for its files. World serves games of different kinds: a town with many people, a race with many vehicles, a game in a browser with a slow network, a game with physics.
+
+## 2. What I measured (2026-12-20 to 2026-12-24, 4 cores)
+
+The catalog has 209 models and 627 GLB files (near, mid, far).
+
+- **M1. Draw calls.** A thing that moves has one mesh for each material and each joint. A person at far has 8 draw calls for about 1,600 triangles, a scooter with its rider 35 for 5,722, a van 24. 46 of the 209 files of far have 8 draw calls or more. A game for a phone has a budget of about 600 draw calls for the full screen (the level Low of Vũng Tàu).
+- **M2. The far level.** 23 animals have the same triangles at far as at mid: the steps of the subdivision of their mesh cannot go under the cage.
+- **M3. A set.** `World.Orders.Set.files/2` made its members one after the other: three people at mid and far took 22.3 s with `mix world.set`, on one core of four.
+- **M4. The construction.** Three things made a build slow, and none of them was the work of a shape:
+  - The construction looked at all its open tasks at the end of each task. `house_brick_vn` at mid has 7,594 tasks for 1,072 triangles: 9.2 s.
+  - The build of a file for a request (`GET /o/HASH.glb`) waited for the days of the world clock, but nobody watched it: `ford_transit_148_camper` 5.4 s, and 0.8 s of work.
+  - The motion of a person computed all its 53 bones at each step of each limb. A check of an order of an animal read and decoded the file of its clips (300 KB) for only their names.
+- **M5. The size.** With `EXT_meshopt_compression` and `KHR_mesh_quantization`, the geometry and the clips of near go from 83.9 MB to 22.5 MB (gzip, with no images), of mid from 19.6 to 7.5 MB, of far from 9.5 to 4.3 MB. Godot 4.8 reads none of the two extensions.
+- **M6. Collision.** 9 of the 209 models have collision shapes.
+
+## 3. Out of scope
+
+- The files of Vũng Tàu. The game moves its lock in a plan of its own.
+- New names for the roles and the joints ("the contract", `docs/factory.md`): a model with no new option has the same nodes.
+- A build on more than one node.
+
+## 4. Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | The look with one draw call is an option (`"draws": "one"`), and the default files do not change. | A game that hides or colors a role needs the mesh of each role. A crowd at far does not. |
+| D2 | In the look with one draw call, each joint is a bone of one skin, and the node of each joint keeps its name and its place in the tree. | The code of a game moves `front_wheel` or `door_l` by its name. It must work with each look. |
+| D3 | The members of a set are made at the same time, one for each core, in processes that are linked to the caller. With one core (the edge), all is in the process of the caller. | The guard of the memory (`World.Guard`) stops the build and each process that it links. A copy of a scene to another process costs memory at the edge. |
+| D4 | The construction keeps its open tasks by trade. It stops the walk of a trade at its first task with no free person. The order of the tasks does not change: no change of `specs/Build.tla`. | A mason with 7,000 bricks takes the next brick. Nobody reads the full list. |
+| D5 | The build of the file `glb` of a request has the clock `fast` (plan 0007, D4). The file `log` keeps the world clock: its times are a film. | Nobody watches the build of a file. |
+| D6 | The compression is an option of an order and of a set (`"compress": "meshopt"`). The encoder is in Elixir. | The factory runs with no program of another language. A viewer that does not know the extension must not get such a file by default. |
+| D7 | The add-on of Godot that reads these files is in this repository (`godot/addons/world_meshopt`), in GDScript. | Each project with Godot can copy one folder. A native library needs a build for each system. |
+| D8 | The collision shapes are a file or a part that a project asks for, made from the parts of the model. | The physics of a game needs few shapes that are convex, not the triangles of the look. |
+
+## 5. Requirements
+
+- **R1.** An order or a set with `"draws": "one"` gives a GLB with one skin, one mesh and one primitive for all its opaque parts (and one more for the parts with transparency, if there are any). Each joint and each clip works as in the default file.
+- **R2.** Each animal has fewer triangles at far than at mid (half or less when the cage permits it), with the same bones, roles and clips.
+- **R3.** The files of a set are the same bytes with one member at one time or more. The time goes down with the cores.
+- **R4.** The three causes of M4 go away. The bytes of each file of the catalog do not change.
+- **R5.** A file with `"compress": "meshopt"` opens in a viewer of glTF that has the two extensions, and in Godot 4.8 with the add-on. The positions are in the limits of the quantization (written in `docs/format.md`).
+- **R6.** Each model can give collision shapes for a game.
+- **R7.** At the end: the full suite with a coverage of 100 %, `npm test`, the validator of Khronos, the check of the shapes, and the documents.
+
+## 6. Steps
+
+1. R3 and R4. 2. R2. 3. R1. 4. R5. 5. R6. 6. R7.
+
+## 7. Questions
+
+- The builder writes here each choice that the plan does not give.
+
+## 8. Results
+
+Step 1 (2026-12-24), the same bytes before and after:
+
+| What | Before | After |
+|---|---|---|
+| `mix world.set`, three people, mid and far | 22.3 s | 7.1 s |
+| `house_brick_vn` at mid, by the people of the node | 9.2 s | 2.0 s |
+| `ford_transit_148_camper`, a request at mid | 5.4 s | 0.8 s |
+| `royal_enfield_himalayan`, a request at mid | 6.2 s | 2.6 s |
+| `honda_vision_110`, a request at mid | 2.2 s | 1.0 s |
+| `strut_wall_rack`, a request at mid | 1.07 s | 0.16 s |
