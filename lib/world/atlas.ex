@@ -346,7 +346,8 @@ defmodule World.Atlas do
     World.PNG.encode(rows, channels)
   end
 
-  defp channels({_, png}), do: elem(World.PNG.decode(png), 2)
+  # (The channels from the header, with no read of the texels: the type 6 is RGBA.)
+  defp channels({_, <<137, "PNG", _::binary-21, type, _::binary>>}), do: if(type in [4, 6], do: 4, else: 3)
 
   # The rows of the image of a map of a material, with `channels`; with no image, its value.
   defp rows(spec, map, side, channels) do
