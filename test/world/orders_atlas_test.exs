@@ -128,6 +128,10 @@ defmodule World.OrdersAtlasTest do
                for(m <- ~w(color finish normal), do: "../#{hash}.far.#{m}.png")
     end
 
+    # One variant at one time, or each at the same time: the same files (plan 0023, R3).
+    assert Set.files(hash, "far", at_once: 1) == {:ok, files}
+    assert Set.files(hash, "far", at_once: 4) == {:ok, files}
+
     for name <- names, do: assert(Set.name(name) == {:ok, hash, "far"})
     assert Set.name("#{hash}/3.glb") == {:ok, hash, "near"} and Set.name("#{hash}.mid.glow.ktx2") == {:ok, hash, "mid"}
     assert Set.name("#{hash}.far.color.gif") == :error and Set.name("#{hash}/0.high.glb") == :error
@@ -157,7 +161,7 @@ defmodule World.OrdersAtlasTest do
         Orders.encode(%{"set" => [order], "atlas" => true, "images" => "png"})
       )
 
-    assert {:error, [%{"path" => "blueprint"}]} = Set.files(bad, "far")
+    for n <- [1, 2], do: assert({:error, [%{"path" => "blueprint"}]} = Set.files(bad, "far", at_once: n))
 
     # With KTX2.
     {:ok, ktx2} = Set.place(%{"orders" => [ball("#c08020")], "atlas" => true, "images" => "ktx2"}, "https://w")

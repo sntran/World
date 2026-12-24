@@ -212,21 +212,28 @@ defmodule World.Orders.Set do
   `:none` when the store has no such set, `{:error, :store}` when the
   store failed, or `{:error, errors}` (also when the build needs more
   memory than the guard of the memory gives, `World.Guard`).
+
+  The option `at_once`: the variants that are made at one time, by
+  default one for each core. The files are the same (plan 0023, R3). A
+  variant is made in a process that is linked to this one, as a task of
+  `World.Crew`.
   """
-  def files(hash, level) do
+  def files(hash, level, opts \\ []) do
+    at_once = Keyword.get_lazy(opts, :at_once, &System.schedulers_online/0)
+
     # (In the guard of the memory: a set of many houses at near can need more than the edge has.)
-    case World.Guard.run(fn -> files_now(hash, level) end) do
+    case World.Guard.run(fn -> files_now(hash, level, at_once) end) do
       {:ok, result} -> result
       {:error, :memory} -> {:error, World.Guard.errors()}
     end
   end
 
-  defp files_now(hash, level) do
+  defp files_now(hash, level, at_once) do
     suffix = if level == "near", do: "", else: ".#{level}"
 
     with {:ok, json} <- Store.get_key(Store.set(hash)),
          %{"set" => hashes, "images" => images} = JSON.decode!(json),
-         {:ok, scenes} <- scenes(hashes, level) do
+         {:ok, scenes} <- scenes(hashes, level, at_once) do
       # (A GLB of a variant is at /s/SET/I.LEVEL.glb, an image at /s/SET.LEVEL.MAP.EXT.)
       # (A photo, an image out of the atlas, is at /s/SET.photo.SHA.EXT with no level: one file for the
       # levels that have it.)
@@ -246,15 +253,21 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The scene of each variant at a level, from its full order in the store.
-  defp scenes(hashes, level) do
-    Enum.reduce_while(hashes, {:ok, []}, fn h, {:ok, acc} ->
-      with {:ok, json} <- Store.get(h),
-           {:ok, scene} <- Orders.scene(JSON.decode!(json), level) do
-        {:cont, {:ok, acc ++ [scene]}}
-      else
-        other -> {:halt, other}
-      end
+  # The scene of each variant at a level, from its full order in the store: `at_once` at one time. (With
+  # one at one time, as at the edge, in this process: a scene that goes to another process is a copy.)
+  defp scenes(hashes, level, at_once) do
+    scene = fn h -> with {:ok, json} <- Store.get(h), do: Orders.scene(JSON.decode!(json), level) end
+
+    made =
+      if at_once == 1,
+        do: Stream.map(hashes, scene),
+        else:
+          hashes |> Task.async_stream(scene, max_concurrency: at_once, timeout: :infinity) |> Stream.map(&elem(&1, 1))
+
+    # (The first error ends the work.)
+    Enum.reduce_while(made, {:ok, []}, fn
+      {:ok, scene}, {:ok, acc} -> {:cont, {:ok, acc ++ [scene]}}
+      other, _ -> {:halt, other}
     end)
   end
 
