@@ -223,7 +223,7 @@ defmodule World.People.Skeleton do
         locals = two_bone(locals, s, {thigh, calf, foot}, t.at, t.pole, [])
 
         if t.flat do
-          w = world(s, locals)
+          w = frames(s, locals, [calf, foot])
           at = w[foot].at
           out = if side == :r, do: -t.toe, else: t.toe
           # (A pitch: the sole turns round the x of the person, the heel up for more than 0.)
@@ -269,7 +269,7 @@ defmodule World.People.Skeleton do
   defp hips(locals, _s, nil), do: locals
 
   defp hips(locals, s, spec) do
-    at = world(s, locals)["pelvis"].at
+    at = frames(s, locals, ["pelvis"])["pelvis"].at
 
     turn =
       Enum.reduce(Map.get(spec, :turn, []), Frame.identity(), fn {kind, deg}, f ->
@@ -286,7 +286,7 @@ defmodule World.People.Skeleton do
   defp reach(locals, s, side, spec, turns) do
     [up, low, hand] = Enum.map(~w(upperarm lowerarm hand), &"#{&1}_#{side}")
     at = Map.get_lazy(spec, :at, fn -> Vec.add(s.rest[up].at, spec.by) end)
-    locals = lift(locals, s, side, Vec.sub(at, world(s, locals)[up].at))
+    locals = lift(locals, s, side, Vec.sub(at, frames(s, locals, [up])[up].at))
 
     two_bone(
       locals,
@@ -304,7 +304,7 @@ defmodule World.People.Skeleton do
   # to the side of `pole`. The bend comes from the law of cosines, then a
   # few steps of Newton for the small angle out of the plane of the hinge.
   defp two_bone(locals, s, {a, b, c}, target, pole, more) do
-    w = world(s, locals)
+    w = frames(s, locals, [a, b, c])
     {la, lb} = {Vec.len(Vec.sub(w[b].at, w[a].at)), Vec.len(Vec.sub(w[c].at, w[b].at))}
     d = Vec.len(Vec.sub(target, w[a].at)) |> max(abs(la - lb) + 1.0e-3) |> min(la + lb - 1.0e-4)
     flex = 180 - :math.acos((la * la + lb * lb - d * d) / (2 * la * lb)) * 180 / :math.pi()
@@ -314,7 +314,7 @@ defmodule World.People.Skeleton do
 
   defp bend(locals, s, {a, b, c}, d, flex, more, steps) do
     locals = Map.put(locals, b, turns(s, s.by_name[b], [{:flex, flex} | more]))
-    span = fn locals -> world(s, locals) |> then(&Vec.len(Vec.sub(&1[c].at, &1[a].at))) end
+    span = fn locals -> frames(s, locals, [a, c]) |> then(&Vec.len(Vec.sub(&1[c].at, &1[a].at))) end
     g = span.(locals)
     slope = span.(Map.put(locals, b, turns(s, s.by_name[b], [{:flex, flex + 1.0} | more]))) - g
 
@@ -347,7 +347,7 @@ defmodule World.People.Skeleton do
   # y and x go to these directions of World (a hand flat on the ground).
   defp flat(locals, s, last, lay) do
     child = Enum.find(s.bones, &(&1.parent == last)).name
-    w = world(s, locals)
+    w = frames(s, locals, [last, child])
 
     want =
       case lay do
@@ -372,13 +372,13 @@ defmodule World.People.Skeleton do
   defp descent(locals, s, bones, target, steps) do
     last = List.last(bones)
 
-    if steps == 0 or Vec.len(Vec.sub(tip(s, world(s, locals), last), target)) < 1.0e-4 do
+    if steps == 0 or Vec.len(Vec.sub(tip(s, frames(s, locals, [last]), last), target)) < 1.0e-4 do
       locals
     else
       bones
       |> Enum.reverse()
       |> Enum.reduce(locals, fn bone, locals ->
-        w = world(s, locals)
+        w = frames(s, locals, [bone, last])
         at = w[bone].at
         to = Vec.sub(target, at)
 
@@ -396,6 +396,18 @@ defmodule World.People.Skeleton do
       parent = if b.parent, do: w[b.parent], else: Frame.identity()
       Map.put(w, b.name, Frame.compose(parent, locals[b.name]))
     end)
+  end
+
+  # The frames of some bones, and of the bones before them: a limb has 7 of the 53 bones of a person, and
+  # each step of a limb asks for its frames (plan 0023, R4). The same numbers as `world/2`.
+  defp frames(s, locals, names), do: Enum.reduce(names, %{}, &frame(&1, &2, s, locals))
+
+  defp frame(name, w, _s, _locals) when is_map_key(w, name), do: w
+
+  defp frame(name, w, s, locals) do
+    parent = s.by_name[name].parent
+    w = if parent, do: frame(parent, w, s, locals), else: w
+    Map.put(w, name, Frame.compose(if(parent, do: w[parent], else: Frame.identity()), locals[name]))
   end
 
   defp turns(s, b, list) do
@@ -439,7 +451,7 @@ defmodule World.People.Skeleton do
     clav = "clavicle_#{side}"
     {_, _, up_z} = Vec.norm(to)
     deg = min(20.0, max(0.0, :math.asin(up_z) * 180 / :math.pi()) / 5)
-    rotate(locals, s, clav, Frame.turn({0.0, side(clav) * 1.0, 0.0}, deg, world(s, locals)[clav].at))
+    rotate(locals, s, clav, Frame.turn({0.0, side(clav) * 1.0, 0.0}, deg, frames(s, locals, [clav])[clav].at))
   end
 
   # The bone `up` turns so that `tip` is in the direction `to` from its
@@ -447,11 +459,11 @@ defmodule World.People.Skeleton do
   # `pole`.
   defp chain(locals, s, up, tip, other, to, pole) do
     to = Vec.norm(to)
-    w = world(s, locals)
+    w = frames(s, locals, [up, tip])
     at = w[up].at
     locals = rotate(locals, s, up, between(Vec.sub(w[tip].at, at), to, at))
 
-    w = world(s, locals)
+    w = frames(s, locals, [other])
     bend = across(Vec.sub(w[other].at, at), to)
     pole = across(pole, to)
 
@@ -469,7 +481,7 @@ defmodule World.People.Skeleton do
     dir = Vec.norm(dir)
 
     Enum.reduce([{"neck_01", 0.4}, {"head", 1.0}], locals, fn {bone, part}, locals ->
-      w = world(s, locals)
+      w = frames(s, locals, [bone, "head"])
       now = Frame.dir(w["head"], face)
       axis = Vec.cross(now, dir)
 
@@ -481,8 +493,8 @@ defmodule World.People.Skeleton do
 
   # A bone turns by `r`, a turn in the axes of the person.
   defp rotate(locals, s, name, r) do
-    w = world(s, locals)
     b = s.by_name[name]
+    w = frames(s, locals, [name])
     parent = if b.parent, do: w[b.parent], else: Frame.identity()
     Map.put(locals, name, Frame.compose(Frame.invert(parent), Frame.compose(r, w[name])))
   end
