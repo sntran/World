@@ -17,7 +17,8 @@ defmodule World.Orders.Set do
   The same set gives the same orders, so the same files.
 
   Two keys of a set change the images of its files (plan 0020), one its
-  draw calls, and one its size (plan 0023, R1 and R5):
+  draw calls, one its shapes for the physics, and one its size (plan
+  0023, R1, R6 and R5):
 
   - `"atlas"`: true puts the images of the bakes of all the variants
     into one atlas (D12, `World.Atlas`), at each level. The set is then
@@ -35,6 +36,8 @@ defmodule World.Orders.Set do
     variant gets `"draws": "one"` (`World.Draws`). With `"atlas"`, all the
     variants have one material: a crowd of 64 persons is one mesh for each
     person and one texture for all.
+  - `"collision"`: `"own"` (the default) or `"hulls"`: the order of each
+    variant gets `"collision": "hulls"` (`World.Hulls`).
   - `"compress"`: `"none"` (the default) or `"meshopt"`: the order of each
     variant gets `"compress": "meshopt"` (`World.Compress`), and the GLB
     with the atlas is compressed too.
@@ -166,8 +169,9 @@ defmodule World.Orders.Set do
     with true <- is_boolean(atlas),
          {:ok, images} <- Orders.images(Map.get(set, "images", "png"), "images"),
          {:ok, draws} <- Orders.draws(Map.get(set, "draws", "each"), "draws"),
+         {:ok, collision} <- Orders.collision(Map.get(set, "collision", "own"), "collision"),
          {:ok, compress} <- Orders.compress(Map.get(set, "compress", "none"), "compress") do
-      keys = [{"draws", draws, "one"}, {"compress", compress, "meshopt"}]
+      keys = [{"draws", draws, "one"}, {"collision", collision, "hulls"}, {"compress", compress, "meshopt"}]
       {:ok, atlas, images, for({key, value, value} <- keys, into: %{}, do: {key, value})}
     else
       false -> error("atlas", "must be true or false")
@@ -284,7 +288,7 @@ defmodule World.Orders.Set do
       with {:ok, json} <- Store.get(h),
            order = JSON.decode!(json),
            {:ok, scene} <- Orders.scene(order, level),
-           do: {:ok, {if(order["draws"] == "one", do: World.Draws.one(scene, atlas: true), else: scene), order}}
+           do: {:ok, {Orders.arrange(scene, order, atlas: true), order}}
     end
 
     made =

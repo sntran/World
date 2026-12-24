@@ -346,6 +346,26 @@ three.js, `loader.setMeshoptDecoder(MeshoptDecoder)`; with Godot 4, the
 add-on `godot/addons/world_meshopt` of this repository. `docs/format.md`
 ("A compressed file") has the limits.
 
+## The shapes for the physics
+
+Add `"collision": "hulls"` to an order or a set (plan 0023, R6). Each
+part of the model then has a convex shape for the physics of the game,
+on the joint or the bone that it moves with:
+
+| At far | Shapes | Their triangles | The file in gzip |
+|---|---|---|---|
+| `toyota_vios` | 2 | 158 | 342 to 345 KB |
+| `chair_shell_frp` | 6 | 176 | 5 to 8 KB |
+| `woman` | 18, one for each large bone | 732 | 185 to 198 KB |
+| `ghe_vung_tau` (a boat) | 18 | 754 | 171 to 183 KB |
+| `honda_vision_110_rider` | 41, also the wheels and the fork | 1,740 | 252 to 278 KB |
+
+Godot makes the shapes in the import, with no work in the project. For
+another engine, read the nodes with `extras.collision`. `docs/format.md`
+("The shapes for the physics") has the rules. Order the shapes at one
+level only: for example the file at far for the physics, and the file at
+near for the look.
+
 ## A planet
 
 A project with a planet (Humans Must Die) keeps its own grid and its

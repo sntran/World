@@ -34,6 +34,10 @@ defmodule World.Orders do
     parts, with each joint as a bone (`World.Draws`, plan 0023, R1). The
     images of the bakes are then in one atlas too. The full order has
     this key only when it is `"one"`.
+  - `"collision"`: `"own"` (the default: the collision boxes that the
+    model has, if any) or `"hulls"`: the GLB of each level has a convex
+    shape for each part, for the physics of a game (`World.Hulls`, plan
+    0023, R6). The full order has this key only when it is `"hulls"`.
   - `"compress"`: `"none"` (the default) or `"meshopt"`: the meshes and
     the clips of the GLB of each level in fewer bytes, for an app that
     knows `EXT_meshopt_compression` and `KHR_mesh_quantization`
@@ -46,7 +50,7 @@ defmodule World.Orders do
   """
   alias World.{Build, Detail, GLB, Log}
   alias World.Orders.{Blueprint, Blueprints, Store}
-  @keys ~w(blueprint options colors joints targets mipmaps atlas images draws compress)
+  @keys ~w(blueprint options colors joints targets mipmaps atlas images draws collision compress)
   @levels %{"near" => :near, "mid" => :mid, "far" => :far}
   @files ~w(glb log replay parts receipt solids flat light drawing elements)
 
@@ -81,6 +85,7 @@ defmodule World.Orders do
          {:ok, atlas} <- flag(order, "atlas"),
          {:ok, images} <- images(Map.get(order, "images", "png"), "images"),
          {:ok, draws} <- draws(Map.get(order, "draws", "each"), "draws"),
+         {:ok, collision} <- collision(Map.get(order, "collision", "own"), "collision"),
          {:ok, compress} <- compress(Map.get(order, "compress", "none"), "compress") do
       full = %{"blueprint" => given, "options" => options, "colors" => colors, "joints" => joints}
       full = if(targets == %{}, do: full, else: Map.put(full, "targets", targets))
@@ -88,6 +93,7 @@ defmodule World.Orders do
       full = if(atlas, do: Map.put(full, "atlas", true), else: full)
       full = if(images == "png", do: full, else: Map.put(full, "images", images))
       full = if(draws == "each", do: full, else: Map.put(full, "draws", draws))
+      full = if(collision == "own", do: full, else: Map.put(full, "collision", collision))
       {:ok, if(compress == "none", do: full, else: Map.put(full, "compress", compress))}
     else
       errors when is_list(errors) -> {:error, errors}
@@ -113,6 +119,10 @@ defmodule World.Orders do
   @doc "The draw calls of the files of an order or a set at `path` (as `images/2`)."
   def draws(v, _path) when v in ["each", "one"], do: {:ok, v}
   def draws(_v, path), do: {:error, [{path, "must be \"each\" or \"one\""}]}
+
+  @doc "The shapes for the physics of the files of an order or a set at `path` (as `images/2`)."
+  def collision(v, _path) when v in ["own", "hulls"], do: {:ok, v}
+  def collision(_v, path), do: {:error, [{path, "must be \"own\" or \"hulls\""}]}
 
   @doc "The compression of the files of an order or a set at `path` (as `images/2`)."
   def compress(v, _path) when v in ["none", "meshopt"], do: {:ok, v}
@@ -496,10 +506,11 @@ defmodule World.Orders do
     }
   end
 
-  # The draw calls of the GLB of an order (`"draws"`), and its images: in
-  # one atlas (`"atlas"`), and as KTX2 (`"images"`). The construction
-  # applies it to the scene of its GLB (only to that file: the other files
-  # have no images, or each part has its own).
+  # The shapes for the physics of the GLB of an order, its draw calls
+  # (`arrange/3`), and its images: in one atlas (`"atlas"`), and as KTX2
+  # (`"images"`). The construction applies it to the scene of its GLB
+  # (only to that file: the other files have no images, or each part has
+  # its own).
   defp pack(order) do
     images = Map.get(order, "images", "png")
 
@@ -510,11 +521,21 @@ defmodule World.Orders do
         true -> nil
       end
 
-    case {order["draws"], images} do
-      {nil, images} -> images
-      {"one", nil} -> &World.Draws.one/1
-      {"one", images} -> &(&1 |> World.Draws.one() |> images.())
+    cond do
+      order["draws"] == nil and order["collision"] == nil -> images
+      images -> &(&1 |> arrange(order) |> images.())
+      true -> &arrange(&1, order)
     end
+  end
+
+  @doc """
+  The scene of the GLB of a full order with the shapes of its key
+  `"collision"`, and then with the draw calls of its key `"draws"`
+  (`World.Draws.one/2` with `opts`).
+  """
+  def arrange(scene, order, opts \\ []) do
+    scene = if order["collision"] == "hulls", do: World.Hulls.scene(scene), else: scene
+    if order["draws"] == "one", do: World.Draws.one(scene, opts), else: scene
   end
 
   # A drawing with a node that a skill makes: the people make it node by

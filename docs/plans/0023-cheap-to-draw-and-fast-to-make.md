@@ -27,7 +27,7 @@ The catalog has 209 models and 627 GLB files (near, mid, far).
 - The files of Vũng Tàu. The game moves its lock in a plan of its own.
 - New names for the roles and the joints ("the contract", `docs/factory.md`): a model with no new option has the same nodes.
 - A build on more than one node.
-- The fault F4 at the edge (M7). This plan only makes the peak of the first person of a VM a bit lower. Phượt takes its riders from the static kit (`/kit/`), with no build.
+- The fault F4 at the edge (M7). This plan only makes the peak of the first person of a VM a bit lower. Phượt takes the avatar and the vehicle from the static kit (`/kit/`), with no build; its map still asks for the full rider after that, and keeps the kit when the factory refuses it.
 
 ## 4. Decisions
 
@@ -40,7 +40,7 @@ The catalog has 209 models and 627 GLB files (near, mid, far).
 | D5 | The build of the file `glb` of a request has the clock `fast` (plan 0007, D4). The file `log` keeps the world clock: its times are a film. | Nobody watches the build of a file. |
 | D6 | The compression is an option of an order and of a set (`"compress": "meshopt"`). The encoder is in Elixir. | The factory runs with no program of another language. A viewer that does not know the extension must not get such a file by default. |
 | D7 | The add-on of Godot that reads these files is in this repository (`godot/addons/world_meshopt`), in GDScript. | Each project with Godot can copy one folder. A native library needs a build for each system. |
-| D8 | The collision shapes are a file or a part that a project asks for, made from the parts of the model. | The physics of a game needs few shapes that are convex, not the triangles of the look. |
+| D8 | The collision shapes are nodes in the GLB that a project asks for (`"collision": "hulls"`), made from the parts of the model. A model with collision boxes of its own keeps them. | The physics of a game needs few shapes that are convex, not the triangles of the look. As nodes, they move with the joints and the bones, and Godot reads them with no code. |
 
 ## 5. Requirements
 
@@ -123,3 +123,15 @@ bones, clips and copies as the first file (six models and the fixture).
 A street with 122,574 points opens in 970 ms, and in 252 ms with no
 compression; a person at near in 162 ms, and 56 ms. It reads a file of
 `gltfpack -cc` too.
+
+Step 5 (2026-12-24), `"collision": "hulls"`. Each of the 209 models has
+shapes: 9 keep the boxes that they had, and 200 get hulls. At far, a
+model has 9 hulls on average (6 in the middle of the list, 47 at the
+most: a bicycle) with 300 triangles. In a sample of the points of each
+model, 96 % or more are in a hull or at 1 % of the size of the model
+from it. At far, the hulls of the six slowest models take 0.2 to 1.1 s
+each (1.1 s: the wood boat); a scooter with its rider at near takes 6 s.
+In Godot 4.8, the import gives one
+`ConvexPolygonShape3D` for each hull, on the node or on the bone of its
+part, also with `"draws": "one"` and `"compress": "meshopt"` (six
+models).

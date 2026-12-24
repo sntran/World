@@ -3219,6 +3219,35 @@ The tests of the rules use small models of their own
   of the role `collision`; `extras.collision` is `"box"` and
   `extras.size` its size in glTF. The size of the model and its
   triangles do not count them.
+- **The shapes for the physics** (plan 0023, R6). An order or a set with
+  `"collision": "hulls"` has a convex shape for each part of the model
+  (`World.Hulls`). A model with collision boxes of its own keeps them.
+  Each shape is a node with the name `NAME-convcolonly`, or
+  `NAME_1-convcolonly`, `NAME_2-convcolonly` when the part has more than
+  one: `NAME` is the node that it is a child of. `extras.collision` is
+  `"hull"`, and the mesh has the role `collision`. The rules:
+  - **A shape moves with its part.** Each joint, each bone and each node
+    of a clip has shapes of its own: a wheel, a door, a fork, the arm of
+    a person. A very small one (a finger, a lever) is in the shape of the
+    part that holds it. With `"draws": "one"`, the shapes are on the
+    bones of the same names.
+  - **How many.** A bone has one shape. Another part has one for each
+    piece that is apart (the top and the legs of a table), and more for a
+    piece with much empty space round it (the two wings of a hotel, the
+    seat and the back of a chair): 16 at the most. A model at far has 9
+    on average, with 300 triangles in all.
+  - **The limits.** A point of the part is out of the shapes by about 1 %
+    of the length of the shape at the most. A sheet or a wire has a
+    thickness of 1 cm. The size of the model and its triangles do not
+    count the shapes.
+
+  **What the import of a project reads:** Godot 4 makes a `StaticBody3D`
+  with a `ConvexPolygonShape3D` from each node, on the part or on the
+  bone (`BoneAttachment3D`), and shows no mesh. For a body that moves
+  (`RigidBody3D`, `VehicleBody3D`), take the `shape` of each
+  `CollisionShape3D` into your body. In three.js, hide each node with
+  `userData.collision`, and give the points of its mesh to the physics
+  (`RAPIER.ColliderDesc.convexHull(points)`).
 - **`extras` of the root.** `name`, `kind`, `size` (the box), `sources`,
   `level` (`near`, `mid` or `far`).
 - **The check.** The Khronos glTF validator checks each file in CI: no
