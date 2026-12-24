@@ -20,11 +20,14 @@ The catalog has 209 models and 627 GLB files (near, mid, far).
 - **M5. The size.** With `EXT_meshopt_compression` and `KHR_mesh_quantization`, the geometry and the clips of near go from 83.9 MB to 22.5 MB (gzip, with no images), of mid from 19.6 to 7.5 MB, of far from 9.5 to 4.3 MB. Godot 4.8 reads none of the two extensions.
 - **M6. Collision.** 9 of the 209 models have collision shapes.
 
+- **M7. The factory refuses each person (2026-12-24).** At the edge, an order of a person or of a traveler gets the error "needs more memory than the factory has (60 MB)", at each level. I got the same error on this computer with `wrangler dev` and beam.com 0.1.0-rc.7: a fresh VM uses 28 MB, 36 MB after a first small order, and a person at far goes over 60 MB. After that, 53 MB stay in use, and the next order of a person fails in 0.1 s. The versions 7fbb283, e22e001 and 82a4a77 do the same, so it is not new with the plans 0021 and 0022: it is the open fault F4 (`docs/factory.md`). Phượt asks for two such files on each view of its map.
+
 ## 3. Out of scope
 
 - The files of Vũng Tàu. The game moves its lock in a plan of its own.
 - New names for the roles and the joints ("the contract", `docs/factory.md`): a model with no new option has the same nodes.
 - A build on more than one node.
+- The fault F4 at the edge (M7). This plan only makes the peak of the first person of a VM a bit lower. Phượt takes its riders from the static kit (`/kit/`), with no build.
 
 ## 4. Decisions
 
