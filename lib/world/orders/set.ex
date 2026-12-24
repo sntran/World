@@ -16,7 +16,8 @@ defmodule World.Orders.Set do
 
   The same set gives the same orders, so the same files.
 
-  Two keys of a set change the images of its files (plan 0020):
+  Two keys of a set change the images of its files (plan 0020), and one
+  its draw calls (plan 0023, R1):
 
   - `"atlas"`: true puts the images of the bakes of all the variants
     into one atlas (D12, `World.Atlas`), at each level. The set is then
@@ -30,6 +31,10 @@ defmodule World.Orders.Set do
   - `"images"`: `"png"` (the default) or `"ktx2"` (D14, `World.KTX2`):
     the images of the atlas, or with no atlas the images of the files
     of each variant (its order gets `"images": "ktx2"`).
+  - `"draws"`: `"each"` (the default) or `"one"`: the order of each
+    variant gets `"draws": "one"` (`World.Draws`). With `"atlas"`, all the
+    variants have one material: a crowd of 64 persons is one mesh for each
+    person and one texture for all.
   """
   alias World.{Atlas, GLB, Orders}
   alias World.Orders.{Blueprints, Store}
@@ -125,9 +130,10 @@ defmodule World.Orders.Set do
   by the size of a lot. Else `{:error, errors}`, or `{:error, :store}`.
   """
   def place(set, origin) do
-    with {:ok, atlas, images} <- look(set),
+    with {:ok, atlas, images, draws} <- look(set),
          {:ok, orders} <- check(set),
          orders = if(images == "ktx2" and not atlas, do: Enum.map(orders, &Map.put(&1, "images", "ktx2")), else: orders),
+         orders = if(draws == "one", do: Enum.map(orders, &Map.put(&1, "draws", "one")), else: orders),
          {:ok, hash} <- keep(orders, atlas, images) do
       placed = orders |> Enum.with_index() |> Enum.map(fn {o, i} -> {i, Orders.place(o, origin)} end)
 
@@ -150,12 +156,17 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The keys `atlas` and `images` of a set.
+  # The keys `atlas`, `images` and `draws` of a set.
   defp look(set) do
-    case {Map.get(set, "atlas", false), Orders.images(Map.get(set, "images", "png"), "images")} do
-      {atlas, {:ok, images}} when is_boolean(atlas) -> {:ok, atlas, images}
-      {atlas, _} when not is_boolean(atlas) -> error("atlas", "must be true or false")
-      {_, {:error, [{path, message}]}} -> error(path, message)
+    atlas = Map.get(set, "atlas", false)
+
+    with true <- is_boolean(atlas),
+         {:ok, images} <- Orders.images(Map.get(set, "images", "png"), "images"),
+         {:ok, draws} <- Orders.draws(Map.get(set, "draws", "each"), "draws") do
+      {:ok, atlas, images, draws}
+    else
+      false -> error("atlas", "must be true or false")
+      {:error, [{path, message}]} -> error(path, message)
     end
   end
 
@@ -242,7 +253,7 @@ defmodule World.Orders.Set do
         m, ext -> "#{hash}#{suffix}.#{Atlas.names()[m]}.#{ext}"
       end
 
-      {scenes, maps} = Atlas.scenes(scenes, images: images, uri: &("../" <> name.(&1, &2)))
+      {scenes, maps} = Atlas.scenes(World.Draws.alike(scenes), images: images, uri: &("../" <> name.(&1, &2)))
       glbs = for {scene, i} <- Enum.with_index(scenes), do: {"#{hash}/#{i}#{suffix}.glb", GLB.encode(scene)}
       pictures = for {m, {mime, bytes}} <- Enum.sort(maps), do: {name.(m, Atlas.ext(mime)), bytes}
 
@@ -253,10 +264,16 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The scene of each variant at a level, from its full order in the store: `at_once` at one time. (With
-  # one at one time, as at the edge, in this process: a scene that goes to another process is a copy.)
+  # The scene of each variant at a level, from its full order in the store (in one draw call when its order
+  # says so): `at_once` at one time. (With one at one time, as at the edge, in this process: a scene that
+  # goes to another process is a copy.)
   defp scenes(hashes, level, at_once) do
-    scene = fn h -> with {:ok, json} <- Store.get(h), do: Orders.scene(JSON.decode!(json), level) end
+    scene = fn h ->
+      with {:ok, json} <- Store.get(h),
+           order = JSON.decode!(json),
+           {:ok, scene} <- Orders.scene(order, level),
+           do: {:ok, if(order["draws"] == "one", do: World.Draws.one(scene, atlas: true), else: scene)}
+    end
 
     made =
       if at_once == 1,

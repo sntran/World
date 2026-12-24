@@ -97,7 +97,7 @@ defmodule World.Atlas do
     groups = groups(members)
     # (The groups with a finish image: a member of each has one.)
     finished = for {key, spec} <- members, spec["finish_image"], into: MapSet.new(), do: groups[key]
-    maps = for m <- @maps, m == "image" or Enum.any?(members, fn {_, spec} -> spec[m] end), do: m
+    maps = for m <- @maps, Enum.any?(members, fn {_, spec} -> spec[m] end), do: m
     images = Map.new(maps, &{&1, compose(&1, members, places, side)})
 
     images =
@@ -183,15 +183,17 @@ defmodule World.Atlas do
   def ext("image/ktx2"), do: "ktx2"
 
   # A material of a bake: an image of color in PNG with no repeat and no
-  # transform, and each other map (when it has one) of the same side.
+  # transform, and each other map (when it has one) of the same side. A
+  # material that says that it is for an atlas (`"atlas"`) can have no
+  # image of color (`World.Draws`: the finish of each role).
   defp baked?(spec) do
-    case spec["image"] do
+    case spec["image"] || (spec["atlas"] && first(spec)) do
       {"image/png", png} ->
         side = side(png)
 
         side != nil and
           not Enum.any?(~w(image_transform image_scale normal_image_scale panel texture), &Map.has_key?(spec, &1)) and
-          Enum.all?(tl(@maps), fn m ->
+          Enum.all?(@maps, fn m ->
             spec[m] == nil or (match?({"image/png", _}, spec[m]) and side(elem(spec[m], 1)) == side)
           end)
 
@@ -199,6 +201,8 @@ defmodule World.Atlas do
         false
     end
   end
+
+  defp first(spec), do: Enum.find_value(@maps, &spec[&1])
 
   defp side(png) do
     <<137, "PNG", _::binary-12, w::32, h::32, _::binary>> = png
@@ -211,7 +215,7 @@ defmodule World.Atlas do
   # and the side of the square of each set of images (`{x, y, s}`, by
   # `look/1`).
   defp place(members) do
-    sides = for {_, spec} <- members, into: %{}, do: {look(spec), side(elem(spec["image"], 1))}
+    sides = for {_, spec} <- members, into: %{}, do: {look(spec), side(elem(first(spec), 1))}
 
     case pack(sides) do
       {:ok, side, places} -> {members, side, Map.new(places, fn {key, {x, y}} -> {key, {x, y, sides[key]}} end)}
@@ -347,6 +351,7 @@ defmodule World.Atlas do
   end
 
   # (The channels from the header, with no read of the texels: the type 6 is RGBA.)
+  defp channels(nil), do: 3
   defp channels({_, <<137, "PNG", _::binary-21, type, _::binary>>}), do: if(type in [4, 6], do: 4, else: 3)
 
   # The rows of the image of a map of a material, with `channels`; with no image, its value.
@@ -359,6 +364,9 @@ defmodule World.Atlas do
       nil ->
         value =
           case map do
+            "image" ->
+              {255, 255, 255}
+
             "normal_image" ->
               @flat
 

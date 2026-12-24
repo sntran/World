@@ -28,6 +28,13 @@ defmodule World.GLB do
   @doc "The atom of a role of the palette (by its name), or nil."
   def role(name), do: Map.get(@roles, name)
 
+  @doc "The material of a role: of the materials of a scene, else of the palette, else gray."
+  def spec(materials, role) do
+    (Map.get(materials, role) || Map.get(@palette, Atom.to_string(role)) ||
+       %{"color" => [154, 161, 170], "roughness" => 0.6, "metalness" => 0.0})
+    |> Map.new(fn {k, v} -> {to_string(k), v} end)
+  end
+
   @doc "The GLB of a scene, as a binary."
   def encode(%Scene{} = scene) do
     {json, bin} = gltf(scene)
@@ -561,11 +568,7 @@ defmodule World.GLB do
   end
 
   defp material(role, buf, overrides) do
-    spec =
-      Map.get(overrides, role) || Map.get(@palette, Atom.to_string(role)) ||
-        %{"color" => [154, 161, 170], "roughness" => 0.6, "metalness" => 0.0}
-
-    spec = Map.new(spec, fn {k, v} -> {to_string(k), v} end)
+    spec = spec(overrides, role)
     [r, g, b] = spec["color"]
     color = for c <- [r, g, b], do: Float.round(srgb_to_linear(c / 255), 5)
 

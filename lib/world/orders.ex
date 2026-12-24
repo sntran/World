@@ -29,6 +29,11 @@ defmodule World.Orders do
   - `"images"`: `"png"` (the default) or `"ktx2"`: the images of the GLB
     of each level as KTX2 with Basis Universal (`World.KTX2`, plan 0020,
     D14). The full order has this key only when it is `"ktx2"`.
+  - `"draws"`: `"each"` (the default: a primitive for each role of each
+    node) or `"one"`: the GLB of each level has one mesh for all the
+    parts, with each joint as a bone (`World.Draws`, plan 0023, R1). The
+    images of the bakes are then in one atlas too. The full order has
+    this key only when it is `"one"`.
 
   `check/1` gives the full order: each option with its value, and the
   keys in one order. `hash/1` is the name of its files: the same order
@@ -36,7 +41,7 @@ defmodule World.Orders do
   """
   alias World.{Build, Detail, GLB, Log}
   alias World.Orders.{Blueprint, Blueprints, Store}
-  @keys ~w(blueprint options colors joints targets mipmaps atlas images)
+  @keys ~w(blueprint options colors joints targets mipmaps atlas images draws)
   @levels %{"near" => :near, "mid" => :mid, "far" => :far}
   @files ~w(glb log replay parts receipt solids flat light drawing elements)
 
@@ -69,12 +74,14 @@ defmodule World.Orders do
          {:ok, targets} <- targets(Map.get(order, "targets", %{})),
          {:ok, mipmaps} <- flag(order, "mipmaps"),
          {:ok, atlas} <- flag(order, "atlas"),
-         {:ok, images} <- images(Map.get(order, "images", "png"), "images") do
+         {:ok, images} <- images(Map.get(order, "images", "png"), "images"),
+         {:ok, draws} <- draws(Map.get(order, "draws", "each"), "draws") do
       full = %{"blueprint" => given, "options" => options, "colors" => colors, "joints" => joints}
       full = if(targets == %{}, do: full, else: Map.put(full, "targets", targets))
       full = if(mipmaps, do: Map.put(full, "mipmaps", true), else: full)
       full = if(atlas, do: Map.put(full, "atlas", true), else: full)
-      {:ok, if(images == "png", do: full, else: Map.put(full, "images", images))}
+      full = if(images == "png", do: full, else: Map.put(full, "images", images))
+      {:ok, if(draws == "each", do: full, else: Map.put(full, "draws", draws))}
     else
       errors when is_list(errors) -> {:error, errors}
       {:error, errors} -> {:error, errors}
@@ -95,6 +102,10 @@ defmodule World.Orders do
   """
   def images(v, _path) when v in ["png", "ktx2"], do: {:ok, v}
   def images(_v, path), do: {:error, [{path, "must be \"png\" or \"ktx2\""}]}
+
+  @doc "The draw calls of the files of an order or a set at `path` (as `images/2`)."
+  def draws(v, _path) when v in ["each", "one"], do: {:ok, v}
+  def draws(_v, path), do: {:error, [{path, "must be \"each\" or \"one\""}]}
 
   defp blueprint(%{"hash" => hash} = given) when map_size(given) == 1 do
     with true <- is_binary(hash) and hash =~ ~r/^[0-9a-f]{32}$/,
@@ -473,17 +484,24 @@ defmodule World.Orders do
     }
   end
 
-  # The images of the GLB of an order: in one atlas (`"atlas"`), and as
-  # KTX2 (`"images"`). The construction applies it to the scene of its GLB
-  # (only to that file: the other files have no images, or each part has
-  # its own).
+  # The draw calls of the GLB of an order (`"draws"`), and its images: in
+  # one atlas (`"atlas"`), and as KTX2 (`"images"`). The construction
+  # applies it to the scene of its GLB (only to that file: the other files
+  # have no images, or each part has its own).
   defp pack(order) do
     images = Map.get(order, "images", "png")
 
-    cond do
-      order["atlas"] -> &World.Atlas.scene(&1, images: images)
-      images == "ktx2" -> &World.Atlas.ktx2/1
-      true -> nil
+    images =
+      cond do
+        order["atlas"] -> &World.Atlas.scene(&1, images: images)
+        images == "ktx2" -> &World.Atlas.ktx2/1
+        true -> nil
+      end
+
+    case {order["draws"], images} do
+      {nil, images} -> images
+      {"one", nil} -> &World.Draws.one/1
+      {"one", images} -> &(&1 |> World.Draws.one() |> images.())
     end
   end
 

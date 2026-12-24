@@ -112,6 +112,51 @@ defmodule World.OrdersAtlasTest do
     assert {:error, [%{"path" => "images"}]} = Set.place(%{"orders" => orders, "images" => "gif"}, "https://w")
   end
 
+  test "the key draws of an order and of a set: one mesh for each model, and one material for a set with an atlas" do
+    order = ball("#c08020")
+    {:ok, plain} = Orders.check(order)
+    assert Orders.check(Map.put(order, "draws", "each")) == {:ok, plain}
+    assert {:ok, %{"draws" => "one"} = full} = Orders.check(Map.put(order, "draws", "one"))
+    assert Orders.hash(full) != Orders.hash(plain)
+    assert {:error, [%{"path" => "draws"}]} = Orders.check(Map.put(order, "draws", 1))
+
+    scooter = %{"blueprint" => "catalog", "options" => %{"name" => "honda_vision_110"}}
+
+    meshes = fn order ->
+      {:ok, glb} = Orders.build(order, "far", "glb")
+      json = GLBHelper.json(glb)
+
+      {json,
+       json["nodes"]
+       |> Enum.filter(& &1["mesh"])
+       |> Enum.map(&length(Enum.at(json["meshes"], &1["mesh"])["primitives"]))
+       |> Enum.sum()}
+    end
+
+    {_, many} = meshes.(scooter)
+    {json, 1} = meshes.(Map.put(scooter, "draws", "one"))
+    assert many > 20
+    assert Enum.any?(json["nodes"], &(&1["name"] == "front_wheel"))
+    {json, 1} = meshes.(Map.merge(scooter, %{"draws" => "one", "images" => "ktx2"}))
+    assert [%{"mimeType" => "image/ktx2"}] = json["images"]
+
+    set = %{"orders" => [scooter, order], "atlas" => true, "draws" => "one"}
+    {:ok, placed} = Set.place(set, "https://w")
+    assert Enum.all?(placed["variants"], &(&1["order"]["draws"] == "one"))
+    {:ok, files} = Set.files(placed["set"], "far")
+
+    for i <- [0, 1] do
+      json = GLBHelper.json(List.keyfind(files, "#{placed["set"]}/#{i}.far.glb", 0) |> elem(1))
+      assert [%{"primitives" => [_]}] = json["meshes"]
+      assert [%{"name" => "atlas"}] = json["materials"]
+
+      assert json["images"] |> Enum.map(& &1["uri"]) |> Enum.sort() ==
+               for(m <- ~w(color finish normal), do: "../#{placed["set"]}.far.#{m}.png")
+    end
+
+    assert {:error, [%{"path" => "draws"}]} = Set.place(Map.put(set, "draws", "two"), "https://w")
+  end
+
   test "the files of a set with an atlas at a level: a GLB for each variant with no image, and the images one time" do
     {:ok, placed} = Set.place(%{"orders" => [ball("#c08020"), ball("#2080c0")], "atlas" => true}, "https://w")
     hash = placed["set"]

@@ -3114,6 +3114,37 @@ The tests of the rules use small models of their own
   members and the levels with the same image have one file, and each GLB
   refers to it by its URL (`../SET.photo.SHA.jpg`). So the GLB of a
   variant of a set has no image in its own bytes.
+- **One draw call** (plan 0023, R1). An order or a set with `"draws":
+  "one"` has one mesh for all its parts at each level (`World.Draws`),
+  for a crowd or a phone. The default (`"each"`) has a primitive for
+  each role of each node. The file has:
+  - one primitive with the material `opaque`, and a second one with the
+    material `transparent` when the model has glass. A model that has no
+    more than that stays as it is;
+  - one skin. Each joint, each bone and each node of a clip is a bone of
+    it, and stays a node with its name, its place in the tree and its
+    extras. A part that does not move is on the root. A node that had
+    only a mesh (`front_wheel/tire`) is not in the file. The mesh is on
+    the node `NAME_mesh`. A model with no node that moves has no skin,
+    and its mesh is on its root;
+  - the color of each point in `COLOR_0`: the color of the role, times
+    the color of the point, times the tint of the copy. A photo or a
+    texture that repeats (the skin of a person, the coat of an animal)
+    is not in the file: its color is in the points. At near this is not
+    enough for a face: use it for mid and far;
+  - the roughness and the metal of each role in one small image
+    (`metallicRoughnessTexture`, 4 by 4 texels for each finish), and the
+    images of a bake with it in one atlas. A model with one finish has
+    the two factors and no image;
+  - each shape of a face with its name. When two meshes of the model have
+    a shape of one name, the second has the name `NODE/NAME`.
+
+  `_FUR`, `_FUR_DIR` and `TEXCOORD_1` are not in the file. **What the
+  import of a project reads:** in three.js, the bone
+  `getObjectByName('front_wheel')` turns as before. In Godot the nodes
+  are bones of one `Skeleton3D`: use `find_bone("front_wheel")` and
+  `set_bone_pose_rotation`. With `"atlas": true`, all the models of a set
+  have the same material and the same images.
 - **The images of KTX2** (plan 0020, D14). An order or a set with
   `"images": "ktx2"` has its images as KTX2 files with Basis Universal
   (`World.KTX2`): the GLB has `KHR_texture_basisu` in `extensionsUsed`

@@ -313,6 +313,22 @@ A set of 12 people (six men and six women of 8 to 75 years), each with
 | mid | 16,556 KB | 6,386 KB (the GLB files 5,658 KB, the atlas 727 KB) | 61 % |
 | far | 3,524 KB | 2,982 KB (the GLB files 2,873 KB, the atlas 109 KB) | 15 % |
 
+For the people far from the camera, add `"draws": "one"` to the set
+(plan 0023, R1; `docs/format.md`, "One draw call"). Each person is then
+one mesh with the same bones and clips, and all the people have one
+material. The color of the clothes and of the skin is at the points, so
+there is no picture of the skin to load. For 8 people at far:
+
+| | The set with one atlas | The same set with `"draws": "one"` |
+|---|---|---|
+| Draw calls | 64 | 8 |
+| Materials | 6 | 1 |
+| Files, in gzip | 380 KB and 196 KB of images | 354 KB and less than 1 KB of images |
+
+The same key helps a vehicle: a scooter with its rider at far has 1 draw
+call in place of 35, and 102 KB in place of 252 KB. Its wheels, its fork
+and its rider move as before.
+
 ## A planet
 
 A project with a planet (Humans Must Die) keeps its own grid and its

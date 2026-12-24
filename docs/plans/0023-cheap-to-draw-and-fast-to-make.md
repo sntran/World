@@ -87,3 +87,16 @@ before and after (35 degrees, the clip `walk`) show the same animals.
 | `chicken` | 5,174 | 2,586 |
 | `macaque` | 8,314 | 4,188 |
 | `pig`, `sheep` | 562, 612 | the same |
+
+Step 3 (2026-12-24), `"draws": "one"` at far. The pictures of six models
+are the same but for the noise of the coat.
+
+| What | Draw calls | In gzip |
+|---|---|---|
+| `honda_vision_110_rider` | 35 to 1 | 252 to 102 KB |
+| `banh_mi_cart` (a seller, a dog, glass) | 25 to 2 | 267 to 68 KB |
+| `ford_transit_148_camper` | 24 to 2 | 28 to 41 KB |
+| `woman` | 8 to 1 | 184 to 42 KB |
+| `cow` | 7 to 1 | 200 to 149 KB |
+| a set of 8 people with one atlas | 64 to 8 | 576 to 354 KB |
+| the 209 models of the catalog, all together | 1,053 to 226 | 12.9 to 9.9 MB |
