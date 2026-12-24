@@ -43,11 +43,22 @@ defmodule World.Animals do
   @species_files Path.wildcard(Path.join([@root, "species", "*.json"]))
   for f <- @species_files, do: @external_resource(f)
   @species Map.new(@species_files, fn f -> {Path.basename(f, ".json"), f |> File.read!() |> JSON.decode!()} end)
-  @hash :erlang.md5(Enum.join(@species_files))
+  @clip_files Path.wildcard(Path.join([@root, "clips", "*.json"]))
+  for f <- @clip_files, do: @external_resource(f)
 
-  # A new file of a species compiles the module again.
+  # The names of the clips of each mesh: the check of an order needs only the names, and the files are
+  # 3.6 MB (plan 0023, R4).
+  @clip_names Map.new(@clip_files, fn f ->
+                {Path.basename(f, ".json"), f |> File.read!() |> JSON.decode!() |> Map.fetch!("clips") |> Map.keys()}
+              end)
+  @hash :erlang.md5(Enum.join(@species_files ++ @clip_files))
+
+  # A new file of a species or of clips compiles the module again.
   @doc false
-  def __mix_recompile__?, do: :erlang.md5(Enum.join(Path.wildcard(Path.join([@root, "species", "*.json"])))) != @hash
+  def __mix_recompile__? do
+    files = Enum.flat_map(["species", "clips"], &Path.wildcard(Path.join([@root, &1, "*.json"])))
+    :erlang.md5(Enum.join(files)) != @hash
+  end
 
   @template_files Path.wildcard(Path.join([@root, "templates", "*.json"]))
   for f <- @template_files, do: @external_resource(f)
@@ -100,10 +111,10 @@ defmodule World.Animals do
     s = spec(name)
     plan = @plans[s["plan"]]
     t = @templates[s["template"]]
-    clips = clips(s, t)
+    clips = if get_in(s, ["gait", "upright"]), do: [], else: clip_names(t)
 
     plan.animations()
-    |> Enum.reject(&(&1 in plan.clips() and not Map.has_key?(clips, &1)))
+    |> Enum.reject(&(&1 in plan.clips() and &1 not in clips))
     |> Enum.reject(&(&1 == "wag" and not Map.has_key?(t["bones"], "tail_01")))
   end
 
@@ -419,6 +430,10 @@ defmodule World.Animals do
     path = clips_path(t)
     if File.exists?(path), do: path |> File.read!() |> JSON.decode!() |> Map.fetch!("clips"), else: %{}
   end
+
+  # The names of the clips of a template, with no read of its file.
+  defp clip_names(%{"clips" => from}), do: clip_names(@templates[from])
+  defp clip_names(t), do: Map.get(@clip_names, t["mesh"], [])
 
   # The source and the license of the clips of a template (an animal with
   # a clip names them: the clips of BigMaQ are CC BY).
