@@ -493,6 +493,9 @@ defmodule World.Orders do
   defp skilled(nil), do: nil
 
   defp make(file, _order, _lvl, _item, job) when file in ["glb", "log"] do
+    # (Nobody watches the build of a file: the people do not wait for the days of their tasks. The log
+    # keeps the times of the world clock. Plan 0007, D4; plan 0023, R4.)
+    job = if file == "glb", do: Map.put(job, :budget, %{"clock" => "fast"}), else: job
     {glb, log} = world(job)
     if file == "glb", do: glb, else: log
   end
