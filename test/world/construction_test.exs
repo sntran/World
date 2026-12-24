@@ -362,6 +362,43 @@ defmodule World.ConstructionTest do
     assert big / small < 1.5 * n8 / n
   end
 
+  test "tasks of three trades, one person at a time: each trade gets its tasks in the order of the plan (plan 0023, R4)",
+       %{
+         tmp_dir: dir
+       } do
+    o = Port.new("o", {0, 0, 0}, {0, 0, 1})
+    box = fn name -> Part.new(name, :part, [World.Shape.box({0, 0, 0}, {0.1, 0.1, 0.1}, :steel)], [o]) end
+    root = %{Assembly.new("yard", box.("body"), root: "body") | kind: :vehicle}
+
+    yard =
+      for i <- 1..12, reduce: root do
+        yard ->
+          kind = Enum.at([:wheel, :vehicle, :furniture], rem(i, 3))
+          thing = %{Assembly.new("thing", box.("rim"), root: "rim") | kind: kind}
+          Assembly.add(yard, "thing_#{String.pad_leading("#{i}", 2, "0")}", thing, at: "o", port: "o")
+      end
+
+    for workers <- [1, 2, 8] do
+      id = "yard-#{workers}-#{System.unique_integer([:positive])}"
+      {:ok, ^id} = World.build(%{id: id, item: fn _ -> yard end, budget: %{"workers" => workers, "clock" => "fast"}})
+      assert {:ok, r} = World.await(id)
+      assert r.glb == Build.glb(yard)
+      events = Log.events(r.log)
+      [%{data: %{"tasks" => tasks}}] = Enum.filter(events, &(&1.kind == "plan_made"))
+      started = for %{kind: "task_started", data: d} <- events, do: d["task"]
+      assert Enum.sort(started) == Enum.sort(Enum.map(tasks, & &1["id"]))
+
+      # The rims wait for no other trade: in each trade they start in the order of the plan.
+      for {_trade, of_trade} <- Enum.group_by(tasks, & &1["trade"]) do
+        ids = for t <- of_trade, t["id"] =~ ~r"^thing_.*/rim$", do: t["id"]
+        assert Enum.filter(started, &(&1 in ids)) == ids
+      end
+
+      assert most(r.log) <= workers
+      assert BuildSpec.replay([r.log], dir) == :ok
+    end
+  end
+
   test "the drafter makes the model in a process of its own: a cancel stops it at once, a pause waits for the plan, a crash fails the build" do
     wall = fn level -> World.Detail.with(level, fn -> World.Buildings.masonry_wall("row", "brick_vn", 0.5, 0.5) end) end
 
