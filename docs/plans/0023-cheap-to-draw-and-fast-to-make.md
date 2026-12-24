@@ -99,4 +99,27 @@ are the same but for the noise of the coat.
 | `woman` | 8 to 1 | 184 to 42 KB |
 | `cow` | 7 to 1 | 200 to 149 KB |
 | a set of 8 people with one atlas | 64 to 8 | 576 to 354 KB |
-| the 209 models of the catalog, all together | 1,053 to 226 | 12.9 to 9.9 MB |
+| the 209 models of the catalog, all together | 1,053 to 226 | 12.6 to 9.7 MB |
+| the same models at mid | 1,164 to 247 | 43.4 to 31.0 MB |
+
+Step 4 (2026-12-24), `"compress": "meshopt"`. I compressed the 627 files
+of the catalog, undid each of them with the decoder of meshoptimizer
+1.3, and compared each list. The largest differences: a point 0.8 mm (in
+a street and in a hotel; 0.05 mm in a person), a normal 0.24 degrees, a
+turn of a clip 0.012 degrees. The validator of Khronos has no message
+for the 627 undone files.
+
+| Level | GLB | In gzip | In gzip, with no images |
+|---|---|---|---|
+| near | 284.0 to 166.5 MB | 189.7 to 145.1 MB | 72.2 to 27.5 MB |
+| mid | 69.0 to 42.2 MB | 43.4 to 33.8 MB | 16.9 to 7.2 MB |
+| far | 24.8 to 14.5 MB | 12.7 to 8.9 MB | 6.9 to 3.1 MB |
+
+24 small files (13 KB or less in gzip) are 1 KB larger.
+
+The add-on in Godot 4.8: the import in the editor and
+`GLTFDocument.append_from_file` at run time give the same meshes, shapes,
+bones, clips and copies as the first file (six models and the fixture).
+A street with 122,574 points opens in 970 ms, and in 252 ms with no
+compression; a person at near in 162 ms, and 56 ms. It reads a file of
+`gltfpack -cc` too.

@@ -1005,6 +1005,10 @@ defmodule World.Construction do
   defp pack(scene, %{pack: pack}) when pack != nil, do: pack.(scene)
   defp pack(scene, _job), do: scene
 
+  # The last step on the bytes of that GLB (`"compress"`).
+  defp last(glb, %{last: last}) when last != nil, do: last.(glb)
+  defp last(glb, _job), do: glb
+
   defp geo(scene, %{geo: nil}), do: scene
   defp geo(scene, %{geo: geo}), do: %{scene | extras: Map.put(scene.extras, "geo", geo)}
 
@@ -1041,7 +1045,7 @@ defmodule World.Construction do
         Process.set_label({:joiner, job.id})
         item = if job.drawing, do: World.Drawing.assemble(job.drawing, made), else: item
         scene = fn -> pack(geo(job.scene.(item, level: level, triangles: triangles, parallel: true), job), job) end
-        send(me, {:joined, self(), World.Detail.lean(true, fn -> GLB.encode(scene.()) end)})
+        send(me, {:joined, self(), World.Detail.lean(true, fn -> scene.() |> GLB.encode() |> last(job) end)})
       end)
 
     # The plan keeps its tasks, their ids and their trades, with no items: each task is done, and a

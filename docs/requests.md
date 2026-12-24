@@ -329,6 +329,23 @@ The same key helps a vehicle: a scooter with its rider at far has 1 draw
 call in place of 35, and 102 KB in place of 252 KB. Its wheels, its fork
 and its rider move as before.
 
+## A smaller download
+
+Add `"compress": "meshopt"` to an order or a set (plan 0023, R5). The
+file has the same nodes, joints, clips and images, and its meshes take
+about 40 % of the bytes (in gzip):
+
+| | GLB | In gzip |
+|---|---|---|
+| `woman` at near | 3,258 to 1,979 KB | 2,504 to 1,855 KB |
+| `douc` at mid | 931 to 371 KB | 364 to 188 KB |
+| `day_pho_vung_tau` at near (a street) | 14,082 to 9,041 KB | 9,556 to 8,400 KB |
+
+The images are most of what stays. The app must know the format: with
+three.js, `loader.setMeshoptDecoder(MeshoptDecoder)`; with Godot 4, the
+add-on `godot/addons/world_meshopt` of this repository. `docs/format.md`
+("A compressed file") has the limits.
+
 ## A planet
 
 A project with a planet (Humans Must Die) keeps its own grid and its

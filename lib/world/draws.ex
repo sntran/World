@@ -23,7 +23,7 @@ defmodule World.Draws do
     not in the file: each point has its color from it. So the look is for
     the levels mid and far.
   - **The finish** (the roughness and the metal of each role) is in one
-    small image, with a square of #{4} texels on a side for each finish:
+    small image, with a square of 4 texels on a side for each finish:
     each engine shows the chrome and the rubber with its own material. The
     images of a bake go into the same atlas (`World.Atlas`). A model with
     one finish has no image.

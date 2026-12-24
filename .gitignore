@@ -8,6 +8,9 @@ erl_crash.dump
 /.wrangler/
 /edge.com
 
+# The import of the project that checks the add-ons (godot/check.gd).
+/godot/.godot/
+
 # The tmp_dir of the tests (ExUnit).
 /tmp/
 

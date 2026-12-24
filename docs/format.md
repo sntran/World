@@ -3145,6 +3145,36 @@ The tests of the rules use small models of their own
   are bones of one `Skeleton3D`: use `find_bone("front_wheel")` and
   `set_bone_pose_rotation`. With `"atlas": true`, all the models of a set
   have the same material and the same images.
+- **A compressed file** (plan 0023, R5). An order or a set with
+  `"compress": "meshopt"` has its meshes and its clips compressed
+  (`World.Compress`, `World.Meshopt`). The GLB has
+  `EXT_meshopt_compression` and `KHR_mesh_quantization` in
+  `extensionsUsed` and in `extensionsRequired`. The nodes, the materials,
+  the numbers of the accessors and the images are those of the file with
+  no compression. The limits:
+  - a point moves by half of a step at the most on each axis. The step is
+    a power of 2: 1/16384 to 1/32768 of the longest side of the meshes,
+    and 1 mm at the most (a person: 0.06 mm; a car: 0.25 mm; a street:
+    1 mm). It is
+    the same for all the meshes of the file, so two meshes that touch
+    still touch. `POSITION` stays floats: a node gets no new scale;
+  - `NORMAL` and `TANGENT` are numbers of 16 bits, at 0.3 degrees of the
+    first ones. `COLOR_0` has four numbers of 16 bits, `WEIGHTS_0` and
+    `JOINTS_0` have numbers of 8 bits (16 bits for the bones of a skin
+    with more than 256);
+  - a UV has steps of 1/8192, a time 1/8192 s, a move of a bone or of a
+    shape 1/16384 m, and a turn is at 0.02 degrees of the first one;
+  - a triangle can start at another of its corners. Its side stays;
+  - a list that is not smaller stays as it is.
+
+  **What the import of a project reads:** in three.js, give the decoder
+  to the loader: `loader.setMeshoptDecoder(MeshoptDecoder)`, from
+  `three/addons/libs/meshopt_decoder.module.js`. Godot 4.8 does not know
+  the two extensions: copy the add-on `godot/addons/world_meshopt` into
+  the project (its `README.md`). A viewer that does not know the
+  extensions refuses the file, so this is never the default. Use it for
+  a file of 50 KB or more; the images do not get smaller (for them,
+  `"atlas"` and `"draws"`).
 - **The images of KTX2** (plan 0020, D14). An order or a set with
   `"images": "ktx2"` has its images as KTX2 files with Basis Universal
   (`World.KTX2`): the GLB has `KHR_texture_basisu` in `extensionsUsed`

@@ -12,6 +12,8 @@
 #   Worker) build, and Wrangler takes them.
 # - scripts/wings.sh: wings/ is the copy of the core of Wings 3D at the
 #   commit of wings/VERSION.
+# - godot: the add-on godot/addons/world_meshopt opens a compressed file
+#   in Godot (godot/check.gd).
 # - keys: the keys of the parts of five orders, from the commit built in
 #   two folders, are the same; a change of a data file changes only the
 #   keys of its rule.
@@ -91,6 +93,27 @@ jobs:
       - run: npx wrangler deploy --dry-run
       - name: wings/ is the copy of the core of Wings 3D
         run: sh scripts/wings.sh && git diff --exit-code wings
+
+  # The add-on that reads the compressed files (plan 0023, R5).
+  godot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GODOT_VERSION: 4.8-stable
+      GODOT_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          echo "$GODOT_SHA256  godot.zip" | sha256sum -c -
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+
+      - run: '"$RUNNER_TEMP/godot" --headless --path godot --import'
+      - run: '"$RUNNER_TEMP/godot" --headless --path godot -s check.gd'
 
   # One key in each folder (docs/factory.md, "One key in each folder"):
   # the commit built in two folders gives the same keys for the parts of

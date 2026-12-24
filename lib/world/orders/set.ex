@@ -16,8 +16,8 @@ defmodule World.Orders.Set do
 
   The same set gives the same orders, so the same files.
 
-  Two keys of a set change the images of its files (plan 0020), and one
-  its draw calls (plan 0023, R1):
+  Two keys of a set change the images of its files (plan 0020), one its
+  draw calls, and one its size (plan 0023, R1 and R5):
 
   - `"atlas"`: true puts the images of the bakes of all the variants
     into one atlas (D12, `World.Atlas`), at each level. The set is then
@@ -35,6 +35,9 @@ defmodule World.Orders.Set do
     variant gets `"draws": "one"` (`World.Draws`). With `"atlas"`, all the
     variants have one material: a crowd of 64 persons is one mesh for each
     person and one texture for all.
+  - `"compress"`: `"none"` (the default) or `"meshopt"`: the order of each
+    variant gets `"compress": "meshopt"` (`World.Compress`), and the GLB
+    with the atlas is compressed too.
   """
   alias World.{Atlas, GLB, Orders}
   alias World.Orders.{Blueprints, Store}
@@ -130,10 +133,10 @@ defmodule World.Orders.Set do
   by the size of a lot. Else `{:error, errors}`, or `{:error, :store}`.
   """
   def place(set, origin) do
-    with {:ok, atlas, images, draws} <- look(set),
+    with {:ok, atlas, images, more} <- look(set),
          {:ok, orders} <- check(set),
          orders = if(images == "ktx2" and not atlas, do: Enum.map(orders, &Map.put(&1, "images", "ktx2")), else: orders),
-         orders = if(draws == "one", do: Enum.map(orders, &Map.put(&1, "draws", "one")), else: orders),
+         orders = Enum.map(orders, &Map.merge(&1, more)),
          {:ok, hash} <- keep(orders, atlas, images) do
       placed = orders |> Enum.with_index() |> Enum.map(fn {o, i} -> {i, Orders.place(o, origin)} end)
 
@@ -156,14 +159,16 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The keys `atlas`, `images` and `draws` of a set.
+  # The keys `atlas` and `images` of a set, and those that each order gets.
   defp look(set) do
     atlas = Map.get(set, "atlas", false)
 
     with true <- is_boolean(atlas),
          {:ok, images} <- Orders.images(Map.get(set, "images", "png"), "images"),
-         {:ok, draws} <- Orders.draws(Map.get(set, "draws", "each"), "draws") do
-      {:ok, atlas, images, draws}
+         {:ok, draws} <- Orders.draws(Map.get(set, "draws", "each"), "draws"),
+         {:ok, compress} <- Orders.compress(Map.get(set, "compress", "none"), "compress") do
+      keys = [{"draws", draws, "one"}, {"compress", compress, "meshopt"}]
+      {:ok, atlas, images, for({key, value, value} <- keys, into: %{}, do: {key, value})}
     else
       false -> error("atlas", "must be true or false")
       {:error, [{path, message}]} -> error(path, message)
@@ -244,7 +249,8 @@ defmodule World.Orders.Set do
 
     with {:ok, json} <- Store.get_key(Store.set(hash)),
          %{"set" => hashes, "images" => images} = JSON.decode!(json),
-         {:ok, scenes} <- scenes(hashes, level, at_once) do
+         {:ok, made} <- scenes(hashes, level, at_once) do
+      {scenes, orders} = Enum.unzip(made)
       # (A GLB of a variant is at /s/SET/I.LEVEL.glb, an image at /s/SET.LEVEL.MAP.EXT.)
       # (A photo, an image out of the atlas, is at /s/SET.photo.SHA.EXT with no level: one file for the
       # levels that have it.)
@@ -254,7 +260,13 @@ defmodule World.Orders.Set do
       end
 
       {scenes, maps} = Atlas.scenes(World.Draws.alike(scenes), images: images, uri: &("../" <> name.(&1, &2)))
-      glbs = for {scene, i} <- Enum.with_index(scenes), do: {"#{hash}/#{i}#{suffix}.glb", GLB.encode(scene)}
+
+      glbs =
+        for {{scene, order}, i} <- scenes |> Enum.zip(orders) |> Enum.with_index() do
+          glb = GLB.encode(scene)
+          {"#{hash}/#{i}#{suffix}.glb", if(order["compress"] == "meshopt", do: World.Compress.glb(glb), else: glb)}
+        end
+
       pictures = for {m, {mime, bytes}} <- Enum.sort(maps), do: {name.(m, Atlas.ext(mime)), bytes}
 
       {:ok, glbs ++ pictures}
@@ -264,7 +276,7 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The scene of each variant at a level, from its full order in the store (in one draw call when its order
+  # The scene of each variant at a level with its full order in the store (in one draw call when the order
   # says so): `at_once` at one time. (With one at one time, as at the edge, in this process: a scene that
   # goes to another process is a copy.)
   defp scenes(hashes, level, at_once) do
@@ -272,7 +284,7 @@ defmodule World.Orders.Set do
       with {:ok, json} <- Store.get(h),
            order = JSON.decode!(json),
            {:ok, scene} <- Orders.scene(order, level),
-           do: {:ok, if(order["draws"] == "one", do: World.Draws.one(scene, atlas: true), else: scene)}
+           do: {:ok, {if(order["draws"] == "one", do: World.Draws.one(scene, atlas: true), else: scene), order}}
     end
 
     made =
