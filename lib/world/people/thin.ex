@@ -62,7 +62,7 @@ defmodule World.People.Thin do
           [b, c] <- Enum.chunk_every(rest, 2, 1, :discard),
           do: [a, b, c]
 
-    part = parts(tris)
+    part = Simplify.parts(tris)
     # (World.Simplify is in meters: MakeHuman is in decimeters.)
     points = mesh.points |> Tuple.to_list() |> Enum.map(&Vec.scale(&1, 0.1))
     faces = for {t, i} <- Enum.with_index(tris), do: {Enum.map(t, &elem(&1, 0)), part[i]}
@@ -74,33 +74,6 @@ defmodule World.People.Thin do
     faces = for {vs, m} <- faces, do: Enum.map(vs, fn k -> {elem(old, k), uv[{elem(old, k), m}]} end)
 
     {obj_text(obj, ids, faces), fit_text(fit, ids)}
-  end
-
-  # The parts of the UV map: a face and the faces that share a point with
-  # the same UV are in one part. A map of the index of a face to its part
-  # (the index of a face of the part).
-  defp parts(tris) do
-    corners =
-      for {t, i} <- Enum.with_index(tris), c <- t, reduce: %{} do
-        acc -> Map.update(acc, c, [i], &[i | &1])
-      end
-
-    roots =
-      Enum.reduce(corners, %{}, fn {_, [f | rest]}, p ->
-        Enum.reduce(rest, p, fn g, p ->
-          {a, b} = {root(p, f), root(p, g)}
-          if a == b, do: p, else: Map.put(p, a, b)
-        end)
-      end)
-
-    Map.new(0..(length(tris) - 1)//1, &{&1, root(roots, &1)})
-  end
-
-  defp root(p, x) do
-    case Map.get(p, x, x) do
-      ^x -> x
-      y -> root(p, y)
-    end
   end
 
   # The OBJ of the points that stay and of the UVs of the faces (their

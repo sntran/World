@@ -52,7 +52,9 @@ defmodule World.Rig do
   `shapes` a list of `{name, moves}`, a move for each point (m, at rest):
   the morph targets of the mesh, with the change of the normals that the
   moves give (`World.Scene.Primitive`);
-  `uvs` a list for each face of a `{u, v}` for each corner),
+  `uvs` a list for each face of a `{u, v}` for each corner; `far` a part
+  from 0 to 1: at far, a mesh with no smooth step to give has that part
+  of its triangles, `World.Cage`),
   `parts` (a list of `{material, bone, points, triangles}`: a shape on
   one bone, each point `{position, normal}` at rest: horns), `blend` and `step` (a smooth skin,
   `World.Blob`: the width of the blend of two bodies, and the step of
@@ -251,7 +253,9 @@ defmodule World.Rig do
   # weight}`), smooth `smooth` steps at near (one less at mid, none at
   # far, `World.Subdivision`). Gives the primitive and the point of the
   # mesh on a ray.
-  defp mesh_skin(%{points: points, faces: faces, weights: weights} = mesh, index) do
+  defp mesh_skin(mesh, index) do
+    %{points: points, faces: faces, weights: weights} = mesh = level(mesh)
+
     by_point =
       for {bone, list} <- weights, {i, w} <- list, reduce: %{} do
         acc -> Map.update(acc, i, %{index[bone] => w}, &Map.put(&1, index[bone], w))
@@ -284,7 +288,7 @@ defmodule World.Rig do
          |> Map.merge(dir_of.(i))}
       end)
 
-    steps = max(Map.get(mesh, :smooth, 0) - %{near: 0, mid: 1, far: 2}[Detail.level()], 0)
+    steps = steps(mesh, Detail.level())
     roles = Map.get(mesh, :roles) || List.duplicate(Map.get(mesh, :material, :fur), length(faces))
     uvs = Map.get(mesh, :uvs) || Enum.map(faces, &List.duplicate(nil, length(&1)))
 
@@ -478,6 +482,17 @@ defmodule World.Rig do
   defp mid(uvs) do
     n = length(uvs)
     {Enum.sum(Enum.map(uvs, &elem(&1, 0))) / n, Enum.sum(Enum.map(uvs, &elem(&1, 1))) / n}
+  end
+
+  # The steps of smoothing of a mesh at a level.
+  defp steps(mesh, level), do: max(Map.get(mesh, :smooth, 0) - %{near: 0, mid: 1, far: 2}[level], 0)
+
+  # The mesh of the level: at far, a thin cage when the mesh has a part
+  # `far` and its cage has no step less to give (`World.Cage`).
+  defp level(mesh) do
+    if Detail.level() == :far and mesh[:far] != nil and steps(mesh, :mid) == 0,
+      do: World.Cage.thin(mesh, mesh.far),
+      else: mesh
   end
 
   # The nearest point of the triangles on a ray (Möller and Trumbore), or

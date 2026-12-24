@@ -265,6 +265,8 @@ defmodule World.Animals do
         faces: faces,
         weights: Map.new(weights, fn {bone, m} -> {bone, Enum.sort(m)} end),
         smooth: Map.get(t, "smooth", 0),
+        # Half of the cage at far; a cage of few triangles (a pig) stays.
+        far: if(faces |> Enum.map(&(length(&1) - 2)) |> Enum.sum() >= 1000, do: 0.5),
         roles: roles,
         colors: colors,
         fur: fur && Enum.map(fur, &(&1 * k)),

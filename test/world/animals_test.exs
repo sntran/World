@@ -223,10 +223,10 @@ defmodule World.AnimalsTest do
     assert Build.scene(f, pose: %{"arm" => 30}).nodes |> Enum.at(3) |> Map.get(:frame) != Enum.at(f.nodes, 2).frame
   end
 
-  # The highest point of the spine (the withers), at far (no smooth
+  # The highest point of the spine (the withers), at mid (no smooth
   # steps: the points of the template).
   defp withers(animal) do
-    scene = World.Detail.with(:far, fn -> Build.scene(animal) end)
+    scene = World.Detail.with(:mid, fn -> Build.scene(animal) end)
     # The joints of a point are indices of the bones of the skin.
     spine = Enum.find_index(animal.skeleton.bones, &(&1.name == "spine_01"))
 

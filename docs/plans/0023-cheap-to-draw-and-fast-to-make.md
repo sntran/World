@@ -58,7 +58,10 @@ The catalog has 209 models and 627 GLB files (near, mid, far).
 
 ## 7. Questions
 
-- The builder writes here each choice that the plan does not give.
+- R2: an animal whose cage has less than 1,000 triangles keeps its cage
+  at far. These are the pig (562) and the sheep (612): with half of
+  that, the head lost its form in the pictures, and the model is
+  already cheap.
 
 ## 8. Results
 
@@ -72,3 +75,15 @@ Step 1 (2026-12-24), the same bytes before and after:
 | `royal_enfield_himalayan`, a request at mid | 6.2 s | 2.6 s |
 | `honda_vision_110`, a request at mid | 2.2 s | 1.0 s |
 | `strut_wall_rack`, a request at mid | 1.07 s | 0.16 s |
+
+Step 2 (2026-12-24), the triangles of the animals at far. The pictures
+before and after (35 degrees, the clip `walk`) show the same animals.
+
+| What | Before | After |
+|---|---|---|
+| 23 animals, all together | 89,055 (12.1 MB) | 44,947 (9.6 MB) |
+| `cow` | 2,450 | 1,224 |
+| `street_dog` | 1,950 | 974 |
+| `chicken` | 5,174 | 2,586 |
+| `macaque` | 8,314 | 4,188 |
+| `pig`, `sheep` | 562, 612 | the same |

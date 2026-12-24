@@ -37,6 +37,14 @@ defmodule World.SimplifyTest do
     for p <- ps, do: assert(abs(Vec.len(p) - 0.5) < 0.03)
   end
 
+  test "with `ends`, each point that stays keeps its place" do
+    {points, faces} = triangles([SDF.edit(:ball, {0.5})], 0.05)
+    %{points: ps, faces: fs, ids: ids} = Simplify.collapse(points, faces, 200, ends: true)
+    assert length(fs) <= 200 and closed?(fs)
+    assert ps == Enum.map(ids, &Vec.float(Enum.at(points, &1)))
+    assert_in_delta volume(ps, fs), 4 / 3 * :math.pi() * 0.125, 0.07 * 4 / 3 * :math.pi() * 0.125
+  end
+
   test "a box, to 100 faces: its faces stay flat, its volume and its bounds stay" do
     box = [SDF.edit(:box, {0.42, 0.31, 0.27}, frame: Frame.move({0.013, 0.007, 0.004}))]
     {points, faces} = triangles(box, 0.05)

@@ -2059,7 +2059,9 @@ The skin is one of three:
   moves each point to a mean of the points near it; the weights go with
   the points, so the weights of a point stay a sum of 1. A point on a
   border stays where it is. The steps are `smooth` at near, one less at
-  mid, two less at far (not less than none).
+  mid, two less at far (not less than none). When mid has no step, far
+  has a thin cage: half of the triangles, by edge collapse, each point
+  at its place (`World.Cage`). A cage of less than 1,000 triangles stays.
 - A smooth skin (`blend`, `World.Blob`). Each bone has a round body: a
   cone with round ends. The bodies of a group (the bones of the back,
   the bones of one leg) join with no blend; the groups join with a
