@@ -322,7 +322,7 @@ defmodule World.People.Data do
           end)
 
         # (The garbage of this process goes before the wait: four values, each made from the next one, kept 9 MB
-        # each, and the edge has 60 MB for all of the VM. Plan 0023, R8.)
+        # each, and the edge has 60 MB for all of the VM. Plan 0023, M7.)
         :erlang.garbage_collect()
 
         receive do
