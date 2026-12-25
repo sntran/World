@@ -1,6 +1,6 @@
 # 0025 The world page: its places, its last events, and a log that keeps each event
 
-Status: Done (2026-12-25). R1 to R4 are done, with their tests (section 8). The measure of the live factory comes after the merge.
+Status: Done (2026-12-25). R1 to R4 are done, with their tests (section 8). The live factory has them since the merge 2a52829.
 
 ## 1. Goal
 
@@ -66,3 +66,15 @@ At the local edge (`wrangler dev`, `WORLD_MEMORY_MB` 60, beam.com 0.1.0-rc.7):
 - **The log** (R1). `MCLogStoreImage.cfg` is the edge, and each invariant holds. `MCLogStoreImageOld.cfg` is the log before this plan, and the checker finds one id with two events.
 - **The orders after the streams.** After `/events?last=1000` and the whole log, a traveler on the motorbike at mid and one in the car at far come (200, 7.9 s and 1.9 s). The VM then uses 39 MB, with a size of 71 MB.
 - **The page** (R3). The rows with no text are gone. A construction whose plan is before the last events shows the count of its tasks only. The form of the page is in its column again.
+
+On the live factory (merge 2a52829, 2026-12-25):
+
+| | Before | After |
+|---|---|---|
+| `/places` | 500 | 200, 3.5 KB, 0.16 s |
+| The ground of Núi Nhỏ | 500 | 200, 387 KB, the bytes of the repository |
+| The element files that a visit asks for | 64 of 107 gave 404 | 118 of 118 gave 200 |
+
+- **The hidden events.** An idle stop hid 886 events of the day. 878 of them came back with the deploy. One order wrote over the other 8 before it.
+- **An idle stop.** After 12 minutes with no request of the check, the VM started again. The log went on from the id 20241 to 20291, with a new `started`. The 999 events of before that the check read again are the same.
+- **The orders after the streams.** Two persons and two travelers came (200, 2.1 s to 5.2 s). The VM then used 39.8 MB, with a size of 74.9 MB.
