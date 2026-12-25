@@ -183,7 +183,7 @@ defmodule World.Log.ServerTest do
     assert Store.append("a", []) == :ok
 
     s = server([])
-    assert Server.last(s) == 0 and Server.tail(5, s) == 0
+    assert Server.last(s) == 0 and Server.tail(5, s) == 0 and past(0, s) == []
     Server.publish(event("lost", "requested"), s)
     assert [%{"id" => 1}] = past(0, s)
 
