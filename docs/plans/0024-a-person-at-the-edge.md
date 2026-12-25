@@ -74,3 +74,12 @@ The peak of the memory that the VM uses (MB), in one VM, one order after the oth
 - **A group.** The whole file of the blueprint `exercise` (7 people) gets 422 at far and at mid. Its parts list and each of its 7 persons come, at the two levels (14 of 14 parts, 1.4 to 3.8 s each).
 - **The same bytes** (R4). 134 files of persons have the same hash as with `main`: each garment, each hair, the travelers and the parts of the kit. The builds of these files take 100 to 119 s in all (before: 130 s).
 - **What stays open.** The near level (section 3): the largest part of the peak is the figure (8 MB of terms) in the process that writes the GLB, and the tangents of the skin. And the size of the VM goes to 80 MB with many persons, 100 MB after an order at near. The live VM can end at such a size with no failed build (`docs/factory.md`, "Three orders at one time, with the record"): then the next request starts it again.
+
+## 9. After the deploy: the log of the node
+
+The live factory made all 14 test files of persons and travelers. Two hours later it refused travelers again, after one request for `/events`. The page of the world asks for `/events` at its start, so each visitor did this.
+
+- **The cause.** The process of the log read the whole past from the store (10,000 events, 3 MB of text) as terms in one list. It took 11 MB, and it kept them. The VM used 50 to 52 MB between two orders, and 3 of 4 files of travelers got 422.
+- **A gap.** One read of the store gave at most 10,000 events, from the oldest one. The live log had 12,707 events: the stream sent the oldest 10,000 and the 332 of the memory, and 2,375 events between them were missing.
+- **The correction.** `World.Log.Server.past/2` is a lazy stream: the process that calls reads the store in pages of 500 events, then the events of the memory. The process of the log keeps no copy. `specs/Stream.tla` has the pages, and the fault model `MCStreamPage.cfg` finds the gap.
+- **The result** at the local edge, with the live log in its store: all 12,708 events come with no gap. After them the VM uses 28.6 MB (before: 38.5 MB), and its size is 34 MB (before: 65 MB). With three open streams, new orders of a person and of a traveler come at far and at mid (4 of 4 files; the VM uses 43 to 46 MB).
