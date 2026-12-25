@@ -2059,7 +2059,9 @@ The skin is one of three:
   moves each point to a mean of the points near it; the weights go with
   the points, so the weights of a point stay a sum of 1. A point on a
   border stays where it is. The steps are `smooth` at near, one less at
-  mid, two less at far (not less than none).
+  mid, two less at far (not less than none). When mid has no step, far
+  has a thin cage: half of the triangles, by edge collapse, each point
+  at its place (`World.Cage`). A cage of less than 1,000 triangles stays.
 - A smooth skin (`blend`, `World.Blob`). Each bone has a round body: a
   cone with round ends. The bodies of a group (the bones of the back,
   the bones of one leg) join with no blend; the groups join with a
@@ -3112,6 +3114,67 @@ The tests of the rules use small models of their own
   members and the levels with the same image have one file, and each GLB
   refers to it by its URL (`../SET.photo.SHA.jpg`). So the GLB of a
   variant of a set has no image in its own bytes.
+- **One draw call** (plan 0023, R1). An order or a set with `"draws":
+  "one"` has one mesh for all its parts at each level (`World.Draws`),
+  for a crowd or a phone. The default (`"each"`) has a primitive for
+  each role of each node. The file has:
+  - one primitive with the material `opaque`, and a second one with the
+    material `transparent` when the model has glass. A model that has no
+    more than that stays as it is;
+  - one skin. Each joint, each bone and each node of a clip is a bone of
+    it, and stays a node with its name, its place in the tree and its
+    extras. A part that does not move is on the root. A node that had
+    only a mesh (`front_wheel/tire`) is not in the file. The mesh is on
+    the node `NAME_mesh`. A model with no node that moves has no skin,
+    and its mesh is on its root;
+  - the color of each point in `COLOR_0`: the color of the role, times
+    the color of the point, times the tint of the copy. A photo or a
+    texture that repeats (the skin of a person, the coat of an animal)
+    is not in the file: its color is in the points. At near this is not
+    enough for a face: use it for mid and far;
+  - the roughness and the metal of each role in one small image
+    (`metallicRoughnessTexture`, 4 by 4 texels for each finish), and the
+    images of a bake with it in one atlas. A model with one finish has
+    the two factors and no image;
+  - each shape of a face with its name. When two meshes of the model have
+    a shape of one name, the second has the name `NODE/NAME`.
+
+  `_FUR`, `_FUR_DIR` and `TEXCOORD_1` are not in the file. **What the
+  import of a project reads:** in three.js, the bone
+  `getObjectByName('front_wheel')` turns as before. In Godot the nodes
+  are bones of one `Skeleton3D`: use `find_bone("front_wheel")` and
+  `set_bone_pose_rotation`. With `"atlas": true`, all the models of a set
+  have the same material and the same images.
+- **A compressed file** (plan 0023, R5). An order or a set with
+  `"compress": "meshopt"` has its meshes and its clips compressed
+  (`World.Compress`, `World.Meshopt`). The GLB has
+  `EXT_meshopt_compression` and `KHR_mesh_quantization` in
+  `extensionsUsed` and in `extensionsRequired`. The nodes, the materials,
+  the numbers of the accessors and the images are those of the file with
+  no compression. The limits:
+  - a point moves by half of a step at the most on each axis. The step is
+    a power of 2: 1/16384 to 1/32768 of the longest side of the meshes,
+    and 1 mm at the most (a person: 0.06 mm; a car: 0.25 mm; a street:
+    1 mm). It is
+    the same for all the meshes of the file, so two meshes that touch
+    still touch. `POSITION` stays floats: a node gets no new scale;
+  - `NORMAL` and `TANGENT` are numbers of 16 bits, at 0.3 degrees of the
+    first ones. `COLOR_0` has four numbers of 16 bits, `WEIGHTS_0` and
+    `JOINTS_0` have numbers of 8 bits (16 bits for the bones of a skin
+    with more than 256);
+  - a UV has steps of 1/8192, a time 1/8192 s, a move of a bone or of a
+    shape 1/16384 m, and a turn is at 0.02 degrees of the first one;
+  - a triangle can start at another of its corners. Its side stays;
+  - a list that is not smaller stays as it is.
+
+  **What the import of a project reads:** in three.js, give the decoder
+  to the loader: `loader.setMeshoptDecoder(MeshoptDecoder)`, from
+  `three/addons/libs/meshopt_decoder.module.js`. Godot 4.8 does not know
+  the two extensions: copy the add-on `godot/addons/world_meshopt` into
+  the project (its `README.md`). A viewer that does not know the
+  extensions refuses the file, so this is never the default. Use it for
+  a file of 50 KB or more; the images do not get smaller (for them,
+  `"atlas"` and `"draws"`).
 - **The images of KTX2** (plan 0020, D14). An order or a set with
   `"images": "ktx2"` has its images as KTX2 files with Basis Universal
   (`World.KTX2`): the GLB has `KHR_texture_basisu` in `extensionsUsed`
@@ -3156,6 +3219,35 @@ The tests of the rules use small models of their own
   of the role `collision`; `extras.collision` is `"box"` and
   `extras.size` its size in glTF. The size of the model and its
   triangles do not count them.
+- **The shapes for the physics** (plan 0023, R6). An order or a set with
+  `"collision": "hulls"` has a convex shape for each part of the model
+  (`World.Hulls`). A model with collision boxes of its own keeps them.
+  Each shape is a node with the name `NAME-convcolonly`, or
+  `NAME_1-convcolonly`, `NAME_2-convcolonly` when the part has more than
+  one: `NAME` is the node that it is a child of. `extras.collision` is
+  `"hull"`, and the mesh has the role `collision`. The rules:
+  - **A shape moves with its part.** Each joint, each bone and each node
+    of a clip has shapes of its own: a wheel, a door, a fork, the arm of
+    a person. A very small one (a finger, a lever) is in the shape of the
+    part that holds it. With `"draws": "one"`, the shapes are on the
+    bones of the same names.
+  - **How many.** A bone has one shape. Another part has one for each
+    piece that is apart (the top and the legs of a table), and more for a
+    piece with much empty space round it (the two wings of a hotel, the
+    seat and the back of a chair): 16 at the most. A model at far has 9
+    on average, with 300 triangles in all.
+  - **The limits.** A point of the part is out of the shapes by about 1 %
+    of the length of the shape at the most. A sheet or a wire has a
+    thickness of 1 cm. The size of the model and its triangles do not
+    count the shapes.
+
+  **What the import of a project reads:** Godot 4 makes a `StaticBody3D`
+  with a `ConvexPolygonShape3D` from each node, on the part or on the
+  bone (`BoneAttachment3D`), and shows no mesh. For a body that moves
+  (`RigidBody3D`, `VehicleBody3D`), take the `shape` of each
+  `CollisionShape3D` into your body. In three.js, hide each node with
+  `userData.collision`, and give the points of its mesh to the physics
+  (`RAPIER.ColliderDesc.convexHull(points)`).
 - **`extras` of the root.** `name`, `kind`, `size` (the box), `sources`,
   `level` (`near`, `mid` or `far`).
 - **The check.** The Khronos glTF validator checks each file in CI: no

@@ -134,6 +134,11 @@ defmodule World.AnimalsTest do
     assert %{path: :translation} = Enum.find(walk.channels, &(&1.node == index.("pelvis") and &1.path == :translation))
     assert MapSet.new(wag.channels, & &1.node) == MapSet.new(~w(tail_01 tail_02 tail_03), index)
 
+    # The names come from the compile, with no read of the file (plan 0023, R4): the names of the file.
+    file = :world |> :code.priv_dir() |> Path.join("animals/clips/cow.json") |> File.read!() |> JSON.decode!()
+    assert Enum.sort(Animals.animations("cow") -- ["wag"]) == Enum.sort(Map.keys(file["clips"]))
+    refute Animals.__mix_recompile__?()
+
     clips = Animals.animations("street_dog") -- ["wag"]
     # A dog has no kick (the files of the dogs have none); a cow has.
     assert clips == ~w(walk run idle idle_low eat attack jump jump_stop hit_l hit_r death)
@@ -218,10 +223,10 @@ defmodule World.AnimalsTest do
     assert Build.scene(f, pose: %{"arm" => 30}).nodes |> Enum.at(3) |> Map.get(:frame) != Enum.at(f.nodes, 2).frame
   end
 
-  # The highest point of the spine (the withers), at far (no smooth
+  # The highest point of the spine (the withers), at mid (no smooth
   # steps: the points of the template).
   defp withers(animal) do
-    scene = World.Detail.with(:far, fn -> Build.scene(animal) end)
+    scene = World.Detail.with(:mid, fn -> Build.scene(animal) end)
     # The joints of a point are indices of the bones of the skin.
     spine = Enum.find_index(animal.skeleton.bones, &(&1.name == "spine_01"))
 

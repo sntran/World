@@ -313,6 +313,59 @@ A set of 12 people (six men and six women of 8 to 75 years), each with
 | mid | 16,556 KB | 6,386 KB (the GLB files 5,658 KB, the atlas 727 KB) | 61 % |
 | far | 3,524 KB | 2,982 KB (the GLB files 2,873 KB, the atlas 109 KB) | 15 % |
 
+For the people far from the camera, add `"draws": "one"` to the set
+(plan 0023, R1; `docs/format.md`, "One draw call"). Each person is then
+one mesh with the same bones and clips, and all the people have one
+material. The color of the clothes and of the skin is at the points, so
+there is no picture of the skin to load. For 8 people at far:
+
+| | The set with one atlas | The same set with `"draws": "one"` |
+|---|---|---|
+| Draw calls | 64 | 8 |
+| Materials | 6 | 1 |
+| Files, in gzip | 380 KB and 196 KB of images | 354 KB and less than 1 KB of images |
+
+The same key helps a vehicle: a scooter with its rider at far has 1 draw
+call in place of 35, and 102 KB in place of 252 KB. Its wheels, its fork
+and its rider move as before.
+
+## A smaller download
+
+Add `"compress": "meshopt"` to an order or a set (plan 0023, R5). The
+file has the same nodes, joints, clips and images, and its meshes take
+about 40 % of the bytes (in gzip):
+
+| | GLB | In gzip |
+|---|---|---|
+| `woman` at near | 3,258 to 1,979 KB | 2,504 to 1,855 KB |
+| `douc` at mid | 931 to 371 KB | 364 to 188 KB |
+| `day_pho_vung_tau` at near (a street) | 14,082 to 9,041 KB | 9,556 to 8,400 KB |
+
+The images are most of what stays. The app must know the format: with
+three.js, `loader.setMeshoptDecoder(MeshoptDecoder)`; with Godot 4, the
+add-on `godot/addons/world_meshopt` of this repository. `docs/format.md`
+("A compressed file") has the limits.
+
+## The shapes for the physics
+
+Add `"collision": "hulls"` to an order or a set (plan 0023, R6). Each
+part of the model then has a convex shape for the physics of the game,
+on the joint or the bone that it moves with:
+
+| At far | Shapes | Their triangles | The file in gzip |
+|---|---|---|---|
+| `toyota_vios` | 2 | 158 | 342 to 345 KB |
+| `chair_shell_frp` | 6 | 176 | 5 to 8 KB |
+| `woman` | 18, one for each large bone | 732 | 185 to 198 KB |
+| `ghe_vung_tau` (a boat) | 18 | 754 | 171 to 183 KB |
+| `honda_vision_110_rider` | 41, also the wheels and the fork | 1,740 | 252 to 278 KB |
+
+Godot makes the shapes in the import, with no work in the project. For
+another engine, read the nodes with `extras.collision`. `docs/format.md`
+("The shapes for the physics") has the rules. Order the shapes at one
+level only: for example the file at far for the physics, and the file at
+near for the look.
+
 ## A planet
 
 A project with a planet (Humans Must Die) keeps its own grid and its

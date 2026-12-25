@@ -65,6 +65,11 @@ defmodule World.Simplify do
   keeps its material, and the mesh stays closed: only the line of a
   border changes. The points of `fixed` still stay.
 
+  With the option `ends: true`, a point that stays keeps its place: two
+  points become one at the place of one of them, not at the middle. So
+  the data of the points of the first mesh (their weights, their normals)
+  are the data of the points that stay (`ids`).
+
   With the option `costs: true`, it gives only the cost of each collapse
   in its turn and the faces after it (`[{cost, faces}]`): the collapse
   to a smaller budget does the same collapses first, so a caller with
@@ -98,6 +103,7 @@ defmodule World.Simplify do
       end
 
     s = %{pts: pts, fs: fs, vf: vfaces, q: q, locked: locked, fixed: fixed, stay: stay, ver: %{}, count: map_size(fs)}
+    s = Map.put(s, :ends, Keyword.get(opts, :ends, false))
     heap = edges |> Map.keys() |> Enum.flat_map(&List.wrap(entry(s, &1))) |> :gb_sets.from_list()
 
     # (With `limit`: no collapse that costs more. With `free`: past the
@@ -219,7 +225,8 @@ defmodule World.Simplify do
   defp best(s, {a, b}) do
     {la, lb} = {MapSet.member?(s.locked, a), MapSet.member?(s.locked, b)}
     {fa, fb} = {MapSet.member?(s.fixed, a), MapSet.member?(s.fixed, b)}
-    both = [s.pts[a], s.pts[b], Vec.scale(Vec.add(s.pts[a], s.pts[b]), 0.5)]
+    ends = [s.pts[a], s.pts[b]]
+    both = if s.ends, do: ends, else: ends ++ [Vec.scale(Vec.add(s.pts[a], s.pts[b]), 0.5)]
 
     # The places, and the point that stays (the first): the point that
     # does not move keeps its index too.
@@ -242,6 +249,8 @@ defmodule World.Simplify do
       _ ->
         qe = add(s.q[a], s.q[b])
         {cost, place} = places |> Enum.map(&{error(qe, &1), &1}) |> Enum.min_by(&elem(&1, 0))
+        # (With `ends`, the point at the place is the point that stays.)
+        {a, b} = if s.ends and place == s.pts[b], do: {b, a}, else: {a, b}
         # A very small cost for the length of the edge: on a flat part
         # each collapse costs nothing, and the short edges go first. (With
         # no such cost the order is by the numbers of the points: one
@@ -356,6 +365,40 @@ defmodule World.Simplify do
     ids = used |> Enum.with_index() |> Map.new()
     faces = s.fs |> Enum.sort() |> Enum.map(fn {_, {a, b, c, m}} -> {[ids[a], ids[b], ids[c]], m} end)
     %{points: Enum.map(used, &s.pts[&1]), faces: faces, ids: used, quadrics: Enum.map(used, &s.q[&1])}
+  end
+
+  @doc """
+  The parts of a UV map: a face and the faces that share a point with
+  the same UV are in one part. `tris` are triangles of corners `{point,
+  uv}`. Gives a map of the index of a face to its part (the index of a
+  face of the part): with the part as the material of a face, a collapse
+  keeps the borders of the parts.
+
+      iex> World.Simplify.parts([[{0, :a}, {1, :b}, {2, :c}], [{0, :a}, {2, :c}, {3, :d}], [{3, :e}, {4, :f}, {5, :g}]])
+      %{0 => 0, 1 => 0, 2 => 2}
+  """
+  def parts(tris) do
+    corners =
+      for {t, i} <- Enum.with_index(tris), c <- t, reduce: %{} do
+        acc -> Map.update(acc, c, [i], &[i | &1])
+      end
+
+    roots =
+      Enum.reduce(corners, %{}, fn {_, [f | rest]}, p ->
+        Enum.reduce(rest, p, fn g, p ->
+          {a, b} = {root(p, f), root(p, g)}
+          if a == b, do: p, else: Map.put(p, a, b)
+        end)
+      end)
+
+    Map.new(0..(length(tris) - 1)//1, &{&1, root(roots, &1)})
+  end
+
+  defp root(p, x) do
+    case Map.get(p, x, x) do
+      ^x -> x
+      y -> root(p, y)
+    end
   end
 
   @doc "The sum of two quadrics (`collapse/4`)."

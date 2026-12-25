@@ -16,7 +16,9 @@ defmodule World.Orders.Set do
 
   The same set gives the same orders, so the same files.
 
-  Two keys of a set change the images of its files (plan 0020):
+  Two keys of a set change the images of its files (plan 0020), one its
+  draw calls, one its shapes for the physics, and one its size (plan
+  0023, R1, R6 and R5):
 
   - `"atlas"`: true puts the images of the bakes of all the variants
     into one atlas (D12, `World.Atlas`), at each level. The set is then
@@ -30,6 +32,15 @@ defmodule World.Orders.Set do
   - `"images"`: `"png"` (the default) or `"ktx2"` (D14, `World.KTX2`):
     the images of the atlas, or with no atlas the images of the files
     of each variant (its order gets `"images": "ktx2"`).
+  - `"draws"`: `"each"` (the default) or `"one"`: the order of each
+    variant gets `"draws": "one"` (`World.Draws`). With `"atlas"`, all the
+    variants have one material: a crowd of 64 persons is one mesh for each
+    person and one texture for all.
+  - `"collision"`: `"own"` (the default) or `"hulls"`: the order of each
+    variant gets `"collision": "hulls"` (`World.Hulls`).
+  - `"compress"`: `"none"` (the default) or `"meshopt"`: the order of each
+    variant gets `"compress": "meshopt"` (`World.Compress`), and the GLB
+    with the atlas is compressed too.
   """
   alias World.{Atlas, GLB, Orders}
   alias World.Orders.{Blueprints, Store}
@@ -125,9 +136,10 @@ defmodule World.Orders.Set do
   by the size of a lot. Else `{:error, errors}`, or `{:error, :store}`.
   """
   def place(set, origin) do
-    with {:ok, atlas, images} <- look(set),
+    with {:ok, atlas, images, more} <- look(set),
          {:ok, orders} <- check(set),
          orders = if(images == "ktx2" and not atlas, do: Enum.map(orders, &Map.put(&1, "images", "ktx2")), else: orders),
+         orders = Enum.map(orders, &Map.merge(&1, more)),
          {:ok, hash} <- keep(orders, atlas, images) do
       placed = orders |> Enum.with_index() |> Enum.map(fn {o, i} -> {i, Orders.place(o, origin)} end)
 
@@ -150,12 +162,20 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The keys `atlas` and `images` of a set.
+  # The keys `atlas` and `images` of a set, and those that each order gets.
   defp look(set) do
-    case {Map.get(set, "atlas", false), Orders.images(Map.get(set, "images", "png"), "images")} do
-      {atlas, {:ok, images}} when is_boolean(atlas) -> {:ok, atlas, images}
-      {atlas, _} when not is_boolean(atlas) -> error("atlas", "must be true or false")
-      {_, {:error, [{path, message}]}} -> error(path, message)
+    atlas = Map.get(set, "atlas", false)
+
+    with true <- is_boolean(atlas),
+         {:ok, images} <- Orders.images(Map.get(set, "images", "png"), "images"),
+         {:ok, draws} <- Orders.draws(Map.get(set, "draws", "each"), "draws"),
+         {:ok, collision} <- Orders.collision(Map.get(set, "collision", "own"), "collision"),
+         {:ok, compress} <- Orders.compress(Map.get(set, "compress", "none"), "compress") do
+      keys = [{"draws", draws, "one"}, {"collision", collision, "hulls"}, {"compress", compress, "meshopt"}]
+      {:ok, atlas, images, for({key, value, value} <- keys, into: %{}, do: {key, value})}
+    else
+      false -> error("atlas", "must be true or false")
+      {:error, [{path, message}]} -> error(path, message)
     end
   end
 
@@ -212,21 +232,29 @@ defmodule World.Orders.Set do
   `:none` when the store has no such set, `{:error, :store}` when the
   store failed, or `{:error, errors}` (also when the build needs more
   memory than the guard of the memory gives, `World.Guard`).
+
+  The option `at_once`: the variants that are made at one time, by
+  default one for each core. The files are the same (plan 0023, R3). A
+  variant is made in a process that is linked to this one, as a task of
+  `World.Crew`.
   """
-  def files(hash, level) do
+  def files(hash, level, opts \\ []) do
+    at_once = Keyword.get_lazy(opts, :at_once, &System.schedulers_online/0)
+
     # (In the guard of the memory: a set of many houses at near can need more than the edge has.)
-    case World.Guard.run(fn -> files_now(hash, level) end) do
+    case World.Guard.run(fn -> files_now(hash, level, at_once) end) do
       {:ok, result} -> result
       {:error, :memory} -> {:error, World.Guard.errors()}
     end
   end
 
-  defp files_now(hash, level) do
+  defp files_now(hash, level, at_once) do
     suffix = if level == "near", do: "", else: ".#{level}"
 
     with {:ok, json} <- Store.get_key(Store.set(hash)),
          %{"set" => hashes, "images" => images} = JSON.decode!(json),
-         {:ok, scenes} <- scenes(hashes, level) do
+         {:ok, made} <- scenes(hashes, level, at_once) do
+      {scenes, orders} = Enum.unzip(made)
       # (A GLB of a variant is at /s/SET/I.LEVEL.glb, an image at /s/SET.LEVEL.MAP.EXT.)
       # (A photo, an image out of the atlas, is at /s/SET.photo.SHA.EXT with no level: one file for the
       # levels that have it.)
@@ -235,8 +263,14 @@ defmodule World.Orders.Set do
         m, ext -> "#{hash}#{suffix}.#{Atlas.names()[m]}.#{ext}"
       end
 
-      {scenes, maps} = Atlas.scenes(scenes, images: images, uri: &("../" <> name.(&1, &2)))
-      glbs = for {scene, i} <- Enum.with_index(scenes), do: {"#{hash}/#{i}#{suffix}.glb", GLB.encode(scene)}
+      {scenes, maps} = Atlas.scenes(World.Draws.alike(scenes), images: images, uri: &("../" <> name.(&1, &2)))
+
+      glbs =
+        for {{scene, order}, i} <- scenes |> Enum.zip(orders) |> Enum.with_index() do
+          glb = GLB.encode(scene)
+          {"#{hash}/#{i}#{suffix}.glb", if(order["compress"] == "meshopt", do: World.Compress.glb(glb), else: glb)}
+        end
+
       pictures = for {m, {mime, bytes}} <- Enum.sort(maps), do: {name.(m, Atlas.ext(mime)), bytes}
 
       {:ok, glbs ++ pictures}
@@ -246,15 +280,27 @@ defmodule World.Orders.Set do
     end
   end
 
-  # The scene of each variant at a level, from its full order in the store.
-  defp scenes(hashes, level) do
-    Enum.reduce_while(hashes, {:ok, []}, fn h, {:ok, acc} ->
+  # The scene of each variant at a level with its full order in the store (in one draw call when the order
+  # says so): `at_once` at one time. (With one at one time, as at the edge, in this process: a scene that
+  # goes to another process is a copy.)
+  defp scenes(hashes, level, at_once) do
+    scene = fn h ->
       with {:ok, json} <- Store.get(h),
-           {:ok, scene} <- Orders.scene(JSON.decode!(json), level) do
-        {:cont, {:ok, acc ++ [scene]}}
-      else
-        other -> {:halt, other}
-      end
+           order = JSON.decode!(json),
+           {:ok, scene} <- Orders.scene(order, level),
+           do: {:ok, {Orders.arrange(scene, order, atlas: true), order}}
+    end
+
+    made =
+      if at_once == 1,
+        do: Stream.map(hashes, scene),
+        else:
+          hashes |> Task.async_stream(scene, max_concurrency: at_once, timeout: :infinity) |> Stream.map(&elem(&1, 1))
+
+    # (The first error ends the work.)
+    Enum.reduce_while(made, {:ok, []}, fn
+      {:ok, scene}, {:ok, acc} -> {:cont, {:ok, acc ++ [scene]}}
+      other, _ -> {:halt, other}
     end)
   end
 

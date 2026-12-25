@@ -620,7 +620,8 @@ defmodule World.Construction do
   defp waits_done(s) do
     now = now(s)
 
-    for {_, id} <- :gb_sets.to_list(s.open), t = s.waiting[id], can?(s, t, now), do: t
+    open = for {_, set} <- s.open, first <- :gb_sets.to_list(set), do: first
+    for {_, id} <- Enum.sort(open), t = s.waiting[id], can?(s, t, now), do: t
   end
 
   # A task with each wait done can start when its stage allows it and the
@@ -630,23 +631,32 @@ defmodule World.Construction do
   # The tasks that wait (plan 0007, D3): by their id, with their order in
   # the plan (`rank`), how many of the tasks that each one waits for are
   # not done (`left`), the tasks that wait for each task (`next`), and the
-  # tasks that wait for none, in the order of the plan (`open`, a set of
-  # `{rank, id}`). When a task is done, only the tasks that wait for it
-  # change, as on a site the crew that waits for a task hears that it is
-  # done.
+  # tasks that wait for none, in the order of the plan (`open`, for each
+  # trade a set of `{rank, id}`). When a task is done, only the tasks that
+  # wait for it change, as on a site the crew that waits for a task hears
+  # that it is done.
   defp queue(s, tasks) do
     left = Map.new(tasks, fn t -> {t.id, t.waits |> Enum.uniq() |> Enum.count(&(not MapSet.member?(s.done, &1)))} end)
     next = for t <- tasks, w <- Enum.uniq(t.waits), reduce: %{}, do: (acc -> Map.update(acc, w, [t.id], &[t.id | &1]))
 
     rank = Map.new(Enum.with_index(tasks), fn {t, i} -> {t.id, i} end)
 
+    waiting = Map.new(tasks, &{&1.id, &1})
+    open = Enum.group_by(for({id, 0} <- left, do: {rank[id], id}), fn {_, id} -> waiting[id].trade end)
+
     Map.merge(s, %{
-      waiting: Map.new(tasks, &{&1.id, &1}),
+      waiting: waiting,
       rank: rank,
       left: left,
       next: next,
-      open: :gb_sets.from_list(for {id, 0} <- left, do: {rank[id], id})
+      open: Map.new(open, fn {trade, firsts} -> {trade, :gb_sets.from_list(firsts)} end)
     })
+  end
+
+  # A task that waits for none, in the set of its trade.
+  defp opened(s, task) do
+    first = {s.rank[task.id], task.id}
+    Map.update(s.open, task.trade, :gb_sets.singleton(first), &:gb_sets.add(first, &1))
   end
 
   # The waiting tasks in the order of the plan.
@@ -658,7 +668,7 @@ defmodule World.Construction do
 
     Enum.reduce(waiting, s, fn t, s ->
       case s.left[t] do
-        1 -> %{s | left: Map.put(s.left, t, 0), open: :gb_sets.add({s.rank[t], t}, s.open)}
+        1 -> %{s | left: Map.put(s.left, t, 0), open: opened(s, s.waiting[t])}
         n -> %{s | left: Map.put(s.left, t, n - 1)}
       end
     end)
@@ -668,13 +678,14 @@ defmodule World.Construction do
   defp back(s, task) do
     first = Enum.min([0 | Map.values(s.rank)]) - 1
 
-    %{
+    s = %{
       s
       | waiting: Map.put(s.waiting, task.id, task),
         rank: Map.put(s.rank, task.id, first),
-        left: Map.put(s.left, task.id, 0),
-        open: :gb_sets.add({first, task.id}, s.open)
+        left: Map.put(s.left, task.id, 0)
     }
+
+    %{s | open: opened(s, task)}
   end
 
   defp allowed?(%{allowed: :all}, _id), do: true
@@ -712,33 +723,47 @@ defmodule World.Construction do
 
   defp assign(s) do
     s = ask(s)
-    {s, wanted} = give_ready(s, :gb_sets.iterator(s.open), now(s), [])
+    {s, wanted} = give_ready(s, walks(s.open), now(s), [])
     hire(s, Enum.reverse(wanted))
+  end
+
+  # The walks of the open tasks: for each trade, its first task and the
+  # walk to the next ones.
+  defp walks(open), do: for({trade, set} <- open, walk <- walk(trade, :gb_sets.iterator(set)), do: walk)
+
+  defp walk(trade, iter) do
+    case :gb_sets.next(iter) do
+      :none -> []
+      {first, iter} -> [{first, trade, iter}]
+    end
   end
 
   # The tasks that can start, in the order of the plan: each to a free
   # person of its trade, and the trades with no free person (once each).
-  # The walk stops when no person is free and the construction can hire
-  # nobody more: the other tasks wait for a person anyway.
-  defp give_ready(s, iter, now, wanted) do
+  # At a task of a trade with no free person, the walk of that trade
+  # stops: its other tasks wait for a person anyway (a wall of 7,000
+  # bricks and one mason: plan 0023, R4). So does each walk when no person
+  # is free and the construction can hire nobody more.
+  defp give_ready(s, walks, now, wanted) do
     full = s.idle == [] and map_size(s.workers) + map_size(s.requests) >= s.workers_limit
 
-    case :gb_sets.next(iter) do
-      _ when full ->
-        {s, wanted}
+    if full or walks == [] do
+      {s, wanted}
+    else
+      {{_, id}, trade, iter} = Enum.min_by(walks, &elem(&1, 0))
+      others = Enum.reject(walks, &(elem(&1, 1) == trade))
+      t = s.waiting[id]
 
-      :none ->
-        {s, wanted}
+      cond do
+        not (can?(s, t, now) and here?(s, t)) ->
+          give_ready(s, walk(trade, iter) ++ others, now, wanted)
 
-      {{_, id}, iter} ->
-        t = s.waiting[id]
+        p = Enum.find(s.idle, &(s.workers[&1] == trade)) ->
+          give_ready(give(s, p, t), walk(trade, iter) ++ others, now, wanted)
 
-        cond do
-          not (can?(s, t, now) and here?(s, t)) -> give_ready(s, iter, now, wanted)
-          p = Enum.find(s.idle, &(s.workers[&1] == t.trade)) -> give_ready(give(s, p, t), iter, now, wanted)
-          t.trade in wanted -> give_ready(s, iter, now, wanted)
-          true -> give_ready(s, iter, now, [t.trade | wanted])
-        end
+        true ->
+          give_ready(s, others, now, [trade | wanted])
+      end
     end
   end
 
@@ -761,7 +786,7 @@ defmodule World.Construction do
       s
       | waiting: Map.delete(s.waiting, task.id),
         left: Map.delete(s.left, task.id),
-        open: :gb_sets.delete_any({s.rank[task.id], task.id}, s.open)
+        open: Map.update!(s.open, task.trade, &:gb_sets.delete_any({s.rank[task.id], task.id}, &1))
     }
 
     s = %{s | idle: List.delete(s.idle, p), running: Map.put(s.running, p, task)}
@@ -980,6 +1005,10 @@ defmodule World.Construction do
   defp pack(scene, %{pack: pack}) when pack != nil, do: pack.(scene)
   defp pack(scene, _job), do: scene
 
+  # The last step on the bytes of that GLB (`"compress"`).
+  defp last(glb, %{last: last}) when last != nil, do: last.(glb)
+  defp last(glb, _job), do: glb
+
   defp geo(scene, %{geo: nil}), do: scene
   defp geo(scene, %{geo: geo}), do: %{scene | extras: Map.put(scene.extras, "geo", geo)}
 
@@ -1016,7 +1045,7 @@ defmodule World.Construction do
         Process.set_label({:joiner, job.id})
         item = if job.drawing, do: World.Drawing.assemble(job.drawing, made), else: item
         scene = fn -> pack(geo(job.scene.(item, level: level, triangles: triangles, parallel: true), job), job) end
-        send(me, {:joined, self(), World.Detail.lean(true, fn -> GLB.encode(scene.()) end)})
+        send(me, {:joined, self(), World.Detail.lean(true, fn -> scene.() |> GLB.encode() |> last(job) end)})
       end)
 
     # The plan keeps its tasks, their ids and their trades, with no items: each task is done, and a

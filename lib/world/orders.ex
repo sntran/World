@@ -29,6 +29,20 @@ defmodule World.Orders do
   - `"images"`: `"png"` (the default) or `"ktx2"`: the images of the GLB
     of each level as KTX2 with Basis Universal (`World.KTX2`, plan 0020,
     D14). The full order has this key only when it is `"ktx2"`.
+  - `"draws"`: `"each"` (the default: a primitive for each role of each
+    node) or `"one"`: the GLB of each level has one mesh for all the
+    parts, with each joint as a bone (`World.Draws`, plan 0023, R1). The
+    images of the bakes are then in one atlas too. The full order has
+    this key only when it is `"one"`.
+  - `"collision"`: `"own"` (the default: the collision boxes that the
+    model has, if any) or `"hulls"`: the GLB of each level has a convex
+    shape for each part, for the physics of a game (`World.Hulls`, plan
+    0023, R6). The full order has this key only when it is `"hulls"`.
+  - `"compress"`: `"none"` (the default) or `"meshopt"`: the meshes and
+    the clips of the GLB of each level in fewer bytes, for an app that
+    knows `EXT_meshopt_compression` and `KHR_mesh_quantization`
+    (`World.Compress`, plan 0023, R5). The full order has this key only
+    when it is `"meshopt"`.
 
   `check/1` gives the full order: each option with its value, and the
   keys in one order. `hash/1` is the name of its files: the same order
@@ -36,7 +50,7 @@ defmodule World.Orders do
   """
   alias World.{Build, Detail, GLB, Log}
   alias World.Orders.{Blueprint, Blueprints, Store}
-  @keys ~w(blueprint options colors joints targets mipmaps atlas images)
+  @keys ~w(blueprint options colors joints targets mipmaps atlas images draws collision compress)
   @levels %{"near" => :near, "mid" => :mid, "far" => :far}
   @files ~w(glb log replay parts receipt solids flat light drawing elements)
 
@@ -69,12 +83,18 @@ defmodule World.Orders do
          {:ok, targets} <- targets(Map.get(order, "targets", %{})),
          {:ok, mipmaps} <- flag(order, "mipmaps"),
          {:ok, atlas} <- flag(order, "atlas"),
-         {:ok, images} <- images(Map.get(order, "images", "png"), "images") do
+         {:ok, images} <- images(Map.get(order, "images", "png"), "images"),
+         {:ok, draws} <- draws(Map.get(order, "draws", "each"), "draws"),
+         {:ok, collision} <- collision(Map.get(order, "collision", "own"), "collision"),
+         {:ok, compress} <- compress(Map.get(order, "compress", "none"), "compress") do
       full = %{"blueprint" => given, "options" => options, "colors" => colors, "joints" => joints}
       full = if(targets == %{}, do: full, else: Map.put(full, "targets", targets))
       full = if(mipmaps, do: Map.put(full, "mipmaps", true), else: full)
       full = if(atlas, do: Map.put(full, "atlas", true), else: full)
-      {:ok, if(images == "png", do: full, else: Map.put(full, "images", images))}
+      full = if(images == "png", do: full, else: Map.put(full, "images", images))
+      full = if(draws == "each", do: full, else: Map.put(full, "draws", draws))
+      full = if(collision == "own", do: full, else: Map.put(full, "collision", collision))
+      {:ok, if(compress == "none", do: full, else: Map.put(full, "compress", compress))}
     else
       errors when is_list(errors) -> {:error, errors}
       {:error, errors} -> {:error, errors}
@@ -95,6 +115,18 @@ defmodule World.Orders do
   """
   def images(v, _path) when v in ["png", "ktx2"], do: {:ok, v}
   def images(_v, path), do: {:error, [{path, "must be \"png\" or \"ktx2\""}]}
+
+  @doc "The draw calls of the files of an order or a set at `path` (as `images/2`)."
+  def draws(v, _path) when v in ["each", "one"], do: {:ok, v}
+  def draws(_v, path), do: {:error, [{path, "must be \"each\" or \"one\""}]}
+
+  @doc "The shapes for the physics of the files of an order or a set at `path` (as `images/2`)."
+  def collision(v, _path) when v in ["own", "hulls"], do: {:ok, v}
+  def collision(_v, path), do: {:error, [{path, "must be \"own\" or \"hulls\""}]}
+
+  @doc "The compression of the files of an order or a set at `path` (as `images/2`)."
+  def compress(v, _path) when v in ["none", "meshopt"], do: {:ok, v}
+  def compress(_v, path), do: {:error, [{path, "must be \"none\" or \"meshopt\""}]}
 
   defp blueprint(%{"hash" => hash} = given) when map_size(given) == 1 do
     with true <- is_binary(hash) and hash =~ ~r/^[0-9a-f]{32}$/,
@@ -467,24 +499,43 @@ defmodule World.Orders do
       item: fn level -> Detail.with(level, fn -> blueprint.build.(order["options"]) end) end,
       scene: scene,
       pack: pack(order),
+      last: if(order["compress"] == "meshopt", do: &World.Compress.glb/1),
       pose: order["joints"],
       colors: order["colors"],
       drawing: skilled(Blueprints.drawing(order))
     }
   end
 
-  # The images of the GLB of an order: in one atlas (`"atlas"`), and as
-  # KTX2 (`"images"`). The construction applies it to the scene of its GLB
+  # The shapes for the physics of the GLB of an order, its draw calls
+  # (`arrange/3`), and its images: in one atlas (`"atlas"`), and as KTX2
+  # (`"images"`). The construction applies it to the scene of its GLB
   # (only to that file: the other files have no images, or each part has
   # its own).
   defp pack(order) do
     images = Map.get(order, "images", "png")
 
+    images =
+      cond do
+        order["atlas"] -> &World.Atlas.scene(&1, images: images)
+        images == "ktx2" -> &World.Atlas.ktx2/1
+        true -> nil
+      end
+
     cond do
-      order["atlas"] -> &World.Atlas.scene(&1, images: images)
-      images == "ktx2" -> &World.Atlas.ktx2/1
-      true -> nil
+      order["draws"] == nil and order["collision"] == nil -> images
+      images -> &(&1 |> arrange(order) |> images.())
+      true -> &arrange(&1, order)
     end
+  end
+
+  @doc """
+  The scene of the GLB of a full order with the shapes of its key
+  `"collision"`, and then with the draw calls of its key `"draws"`
+  (`World.Draws.one/2` with `opts`).
+  """
+  def arrange(scene, order, opts \\ []) do
+    scene = if order["collision"] == "hulls", do: World.Hulls.scene(scene), else: scene
+    if order["draws"] == "one", do: World.Draws.one(scene, opts), else: scene
   end
 
   # A drawing with a node that a skill makes: the people make it node by
@@ -493,6 +544,9 @@ defmodule World.Orders do
   defp skilled(nil), do: nil
 
   defp make(file, _order, _lvl, _item, job) when file in ["glb", "log"] do
+    # (Nobody watches the build of a file: the people do not wait for the days of their tasks. The log
+    # keeps the times of the world clock. Plan 0007, D4; plan 0023, R4.)
+    job = if file == "glb", do: Map.put(job, :budget, %{"clock" => "fast"}), else: job
     {glb, log} = world(job)
     if file == "glb", do: glb, else: log
   end
