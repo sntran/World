@@ -38,6 +38,9 @@ test('append keeps the lines of the events, read gives them after an id, and las
   assert.equal(await text(await store.port(input(), { argv: ['read', '1', '10'] })), `${line(2)}\n${line(3)}\n`);
   assert.equal(await text(await store.port(input(), { argv: ['read', '0', '1'] })), `${line(1)}\n`);
   assert.equal(await text(await store.port(input(), { argv: ['open', 'a'] })), '3\n');
+  // The last 2 events come after the id 1; there are not 4 events.
+  assert.equal(await text(await store.port(input(), { argv: ['tail', '2'] })), '1\n');
+  assert.equal(await text(await store.port(input(), { argv: ['tail', '4'] })), '0\n');
   // The same id again takes the place of the line.
   const again = `${JSON.stringify({ id: 3, kind: 'stopped' })}\n`;
   await store.port(input(again), { argv: ['append', 'a', `${again.length}`] });
@@ -71,6 +74,7 @@ test('a wrong operation, length, id or limit is an error', async () => {
   await assert.rejects(store.port(input(), { argv: ['append', 'a', '-1'] }), /not a length/);
   await assert.rejects(store.port(input(), { argv: ['read', 'x', '1'] }), /not a id/);
   await assert.rejects(store.port(input(), { argv: ['read', '0', '1.5'] }), /not a limit/);
+  await assert.rejects(store.port(input(), { argv: ['tail', '-1'] }), /not a count/);
   const bad = '{"id":"one"}\n';
   await store.port(input(), { argv: ['open', 'a'] });
   await assert.rejects(store.port(input(bad), { argv: ['append', 'a', `${bad.length}`] }), /not a id/);
@@ -87,6 +91,8 @@ test('the program keeps the lines in a file; with no file it ends with the exit 
     const lines = `${line(2)}\n${line(1)}\n`;
     assert.equal(run(['append', 'a', `${lines.length}`], lines).stdout, 'ok\n');
     assert.equal(run(['read', '0', '10']).stdout, `${line(1)}\n${line(2)}\n`);
+    assert.equal(run(['tail', '1']).stdout, '1\n');
+    assert.equal(run(['tail', '2']).stdout, '0\n');
     assert.equal(run(['open', 'b']).stdout, '2\n');
     assert.equal(spawnSync('node', ['scripts/log-store.mjs', 'open', 'a'], { env: { PATH: process.env.PATH } }).status, 1);
   } finally {

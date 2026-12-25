@@ -15,6 +15,7 @@
 //   with this token does not have the store open.
 // - read AFTER LIMIT: the lines of the events after the id AFTER, at most
 //   LIMIT, in the order of their ids.
+// - tail COUNT: the id of the event before the last COUNT events, or 0.
 //
 // An error ends the port with the exit status 1.
 //
@@ -34,9 +35,9 @@ const count = (value, name) => {
 };
 
 // The table of the events in the SQLite of a Durable Object
-// (ctx.storage.sql): append(rows), after(id, limit), last(). The token of
-// the log that has the store open is only in the memory of the object:
-// opener() gives it, open(token) keeps it.
+// (ctx.storage.sql): append(rows), after(id, limit), before(count),
+// last(). The token of the log that has the store open is only in the
+// memory of the object: opener() gives it, open(token) keeps it.
 export const sqlTable = (sql) => {
   sql.exec('CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, line TEXT NOT NULL)');
   let token = null;
@@ -50,6 +51,9 @@ export const sqlTable = (sql) => {
     },
     after(id, limit) {
       return sql.exec('SELECT line FROM log WHERE id > ? ORDER BY id LIMIT ?', id, limit).toArray().map((r) => r.line);
+    },
+    before(count) {
+      return sql.exec('SELECT id FROM log ORDER BY id DESC LIMIT 1 OFFSET ?', count).toArray()[0]?.id ?? 0;
     },
     last() {
       return sql.exec('SELECT MAX(id) AS id FROM log').one().id ?? 0;
@@ -74,6 +78,7 @@ export const logStore = (table) => ({
     if (op === 'read' && args.length === 2) {
       return text((await table.after(count(args[0], 'id'), count(args[1], 'limit'))).map((l) => `${l}\n`).join(''));
     }
+    if (op === 'tail' && args.length === 1) return text(`${await table.before(count(args[0], 'count'))}\n`);
     throw new Error(`not an operation of the log: ${[op, ...args].join(' ')}`);
   },
 });

@@ -36,6 +36,9 @@ const table = {
   async after(id, limit) {
     return (await rows()).filter((r) => r.id > id).slice(0, limit).map((r) => r.line);
   },
+  async before(count) {
+    return (await rows()).at(-1 - count)?.id ?? 0;
+  },
   async last() {
     return (await rows()).reduce((n, r) => Math.max(n, r.id), 0);
   },

@@ -54,6 +54,11 @@ defmodule World.Log.Store do
     with {:ok, text} <- run(["read", "#{after_id}", "#{limit}"], ""), do: {:ok, String.split(text, "\n", trim: true)}
   end
 
+  @doc "The id of the event before the last `count` events (0 for fewer events): `{:ok, id}` or `:error`."
+  def tail(count) do
+    with {:ok, text} <- run(["tail", "#{count}"], ""), do: {:ok, text |> String.trim() |> String.to_integer()}
+  end
+
   defp run(args, input),
     do: World.Program.run(config(:program), args, input, [{"WORLD_LOG_FILE", config(:file)}], config(:timeout))
 

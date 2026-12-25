@@ -56,6 +56,11 @@ test('the world page draws the map of the yard: the places, the lots at their pl
     const trucks = await page.evaluate(() => [...window.WORLD.trucks.keys()].sort());
     assert.deepEqual(trucks, ['rented_1', 'rented_2', 'rented_3', 'truck_1', 'truck_2']);
     assert.match(await page.locator('#counts').textContent(), /5 trucks/);
+    // A click on the name of a construction takes the camera to its lot.
+    await page.locator('#builds button').first().click();
+    const [id, target] = await page.evaluate(() => [document.querySelector('#builds button').textContent, window.WORLD.controls.target.toArray().map(Math.round)]);
+    const lot = Object.entries(lots).find(([k]) => k.startsWith(id))[1];
+    assert.ok(target[0] === lot[0] && target[2] === lot[1], `${target} ${lot}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -74,7 +79,8 @@ test('the world page draws the hill of Núi Nhỏ from the game, the sea, and a 
     const hill = '/test/js/fixtures/hill';
     await page.goto(`http://127.0.0.1:${port}/review/world.html?events=${hill}/events.jsonl&places=${hill}/places.json&files=${hill}`);
     await page.waitForFunction(() => window.READY === true, null, { timeout: 60_000 });
-    // The ground of the place: a mesh of the GLB, with a half turn; its top is the top of the hill.
+    // The ground of the place (the file of the site, priv/ground, with the compression of World):
+    // a mesh of the GLB, with a half turn; its top is the top of the hill.
     const ground = await page.evaluate(() => {
       const g = window.WORLD.places.get('nui_nho').ground;
       g.updateWorldMatrix(true, true);
@@ -205,6 +211,53 @@ test('the world page draws the elements of a construction as they come', { skip:
     assert.deepEqual(shown, [elements]);
     const people = await page.locator('#people tr').count();
     assert.ok(people >= 1 && people <= 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test('the world page reads the last events of the node: a start of the node ends its constructions, and the same order again counts from 0', { skip: !playwright && 'no Playwright' }, async () => {
+  const run = (await readFile(join(root, 'test/js/fixtures/world/events.jsonl'), 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const elements = run.filter((e) => e.kind === 'element').length;
+  const tasks = run.find((e) => e.kind === 'plan_made').data.tasks.length;
+  const started = { at: 0, data: {}, kind: 'started', order: null, who: null, wall: run[0].wall };
+  // The end of a construction whose plan is before the last events, a start, one that a start
+  // stops at its half, and the same one again.
+  const old = run.slice(-6).map((e) => ({ ...e, order: 'old-far' }));
+  const half = run.slice(0, Math.floor(run.length / 2));
+  const messages = (list, from) => list.map((e, i) => `id: ${from + i}\ndata: ${JSON.stringify({ ...e, id: from + i })}\n\n`).join('');
+  const parts = [messages([...old, started, ...half, started], 1), messages(run, 5000)];
+  const server = await serve();
+  const browser = await playwright.chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'], executablePath: process.env.CHROMIUM });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    // (The stream ends after each part, and the page comes back.)
+    let asked = 0;
+    let go;
+    const gate = new Promise((resolve) => { go = resolve; });
+    await page.route('**/events?last=1000', async (route) => {
+      asked += 1;
+      if (asked === 2) await gate;
+      const body = parts[asked - 1];
+      await (body ? route.fulfill({ status: 200, contentType: 'text/event-stream', body: `retry: 20\n\n${body}` }) : route.fulfill({ status: 204 }));
+    });
+    const { port } = server.address();
+    await page.goto(`http://127.0.0.1:${port}/review/world.html?files=/test/js/fixtures/world`);
+    const rows = () => page.locator('#builds tr').evaluateAll((all) => all.map((r) => r.cells[1]?.textContent));
+    await page.waitForFunction(() => /lost$/.test(document.querySelector('#builds tr:nth-child(2)')?.cells[1]?.textContent ?? ''), null, { timeout: 60_000 });
+    const before = await rows();
+    assert.equal(before.length, 2);
+    assert.match(before[0], /^\d+ tasks, \d+ elements, done$/);
+    assert.match(before[1], new RegExp(`^\\d+ of ${tasks} tasks, \\d+ elements, lost$`));
+    go();
+    await page.waitForFunction(() => /done$/.test(document.querySelector('#builds tr:nth-child(2)').cells[1].textContent), null, { timeout: 60_000 });
+    assert.deepEqual(await rows(), [before[0], `${tasks} of ${tasks} tasks, ${elements} elements, done`]);
+    assert.equal(await page.evaluate(() => window.WORLD.builds.get('wall-far').group.children.length - 1), elements);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -46,6 +46,8 @@ defmodule World.Log.ServerTest do
     assert [%{"id" => 1}, %{"id" => 2}] = past(0, s)
     assert [%{"id" => 2}] = past(1, s)
     assert past(2, s) == []
+    # The last events: the id before them.
+    assert Server.tail(1, s) == 1 and Server.tail(2, s) == 0 and Server.tail(9, s) == 0
   end
 
   test "the memory keeps the last 2,000 events; with no store, the older events are not there" do
@@ -96,6 +98,7 @@ defmodule World.Log.ServerTest do
     # The memory of the new log has its start only: the events come from the store.
     assert length(past(0, again)) == 62
     assert [%{"id" => 110}, %{"id" => 160, "kind" => "started"}] = past(109, again)
+    assert Server.tail(3, again) == 108 and Server.tail(62, again) == 0
 
     # An event in the buffer goes into the store before a read of the store.
     Server.publish(event("kept", "done", 61), again)
@@ -127,7 +130,9 @@ defmodule World.Log.ServerTest do
     assert Enum.map(past(200, read), & &1["id"]) == Enum.to_list(201..210) ++ [260, 261, 311]
   end
 
-  test "in the time that an answer of the store holds, a log from a memory image writes over no event of the store", %{tmp_dir: dir} do
+  test "in the time that an answer of the store holds, a log from a memory image writes over no event of the store", %{
+    tmp_dir: dir
+  } do
     with_store(Path.join(dir, "log.jsonl"))
     image = server(check: 3_600_000)
     later = server([])
@@ -173,11 +178,12 @@ defmodule World.Log.ServerTest do
     Application.put_env(:world, Store, program: "/bin/false")
     on_exit(fn -> Application.delete_env(:world, Store) end)
     assert Store.open("a") == :error and Store.check("a") == :error
+    assert Store.tail(5) == :error
     assert Store.read(0, 10) == :error and Store.append("a", ["{}"]) == :error
     assert Store.append("a", []) == :ok
 
     s = server([])
-    assert Server.last(s) == 0
+    assert Server.last(s) == 0 and Server.tail(5, s) == 0
     Server.publish(event("lost", "requested"), s)
     assert [%{"id" => 1}] = past(0, s)
 

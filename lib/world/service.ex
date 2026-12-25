@@ -867,13 +867,21 @@ defmodule World.Service do
   # The end of a construction.
   defp over?(e), do: e["kind"] in ~w(done stopped failed)
 
-  # The id after which a stream starts: `Last-Event-ID`, else `?after=N`, else 0.
+  # The id after which a stream starts: `Last-Event-ID`, else `?after=N`, else
+  # the start of the last N events with `?last=N` (plan 0025, D3), else 0.
   defp after_id(conn) do
-    text = List.first(get_req_header(conn, "last-event-id")) || conn.query_params["after"] || "0"
+    case {count(List.first(get_req_header(conn, "last-event-id")) || conn.query_params["after"]),
+          count(conn.query_params["last"])} do
+      {nil, n} when n not in [nil, 0] -> World.Log.Server.tail(n)
+      {n, _} -> n || 0
+    end
+  end
 
-    case Integer.parse(text) do
+  # A whole number of a request (0 or more), or nil.
+  defp count(text) do
+    case Integer.parse(text || "") do
       {n, ""} when n >= 0 -> n
-      _ -> 0
+      _ -> nil
     end
   end
 

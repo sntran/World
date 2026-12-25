@@ -231,12 +231,36 @@ defmodule World.StreamTest do
       assert wait_for(socket, "\"kind\":\"requested\"")
 
       # The client goes: the stream ends at its next ping.
-      [stream] =
-        for {pid, _} <- Registry.lookup(World.Events, :world), Process.get_label(pid) == {:stream, :world}, do: pid
-
+      [stream] = streams()
       ref = Process.monitor(stream)
       :gen_tcp.close(socket)
       assert_receive {:DOWN, ^ref, :process, ^stream, _}, 5_000
+    end
+
+    # The processes of the streams of the world.
+    defp streams,
+      do: for({pid, _} <- Registry.lookup(World.Events, :world), Process.get_label(pid) == {:stream, :world}, do: pid)
+
+    test "GET /events?last=N: the last events only, and each event after Last-Event-ID for a client that comes back", %{
+      port: port
+    } do
+      call(:post, "/builds", job("far"))
+      last = World.Log.Server.last()
+
+      # The id of the first event of a stream.
+      first = fn header ->
+        {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: true])
+        :ok = :gen_tcp.send(socket, "GET /events?last=1 HTTP/1.1\r\nhost: world\r\n#{header}\r\n")
+        [_, id] = Regex.run(~r/id: (\d+)\n/, wait_for(socket, "id: "))
+        refs = Enum.map(streams(), &Process.monitor/1)
+        :gen_tcp.close(socket)
+        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _, _}, 5_000)
+        String.to_integer(id)
+      end
+
+      assert last > 1 and first.("") >= last
+      assert first.("last-event-id: #{last - 1}\r\n") == last
+      assert first.("last-event-id: 0\r\n") == 1
     end
   end
 end

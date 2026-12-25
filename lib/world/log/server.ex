@@ -89,6 +89,21 @@ defmodule World.Log.Server do
   @doc "The id of the last event."
   def last(server \\ __MODULE__), do: GenServer.call(server, :last)
 
+  @doc """
+  The id after which the last `count` events come (0 for fewer events), for
+  `past/2`. (An event that is not in the store yet comes more: the past can
+  have some events over `count`.)
+  """
+  def tail(count, server \\ __MODULE__) when count > 0 do
+    with :store <- GenServer.call(server, {:tail, count}),
+         :error <- Store.tail(count) do
+      0
+    else
+      {:ok, id} -> id
+      id -> id
+    end
+  end
+
   @impl true
   def init(opts) do
     store = Keyword.get_lazy(opts, :store, &Store.on?/0)
@@ -175,6 +190,23 @@ defmodule World.Log.Server do
   def handle_call(:last, _from, s) do
     s = current(s)
     {:reply, s.last, s}
+  end
+
+  def handle_call({:tail, count}, _from, s) do
+    s = current(s)
+
+    cond do
+      s.store ->
+        {:reply, :store, s}
+
+      :ets.info(s.recent, :size) <= count ->
+        {:reply, 0, s}
+
+      true ->
+        {:reply,
+         s.recent |> :ets.select_reverse([{{:"$1", :_}, [], [:"$1"]}], count) |> elem(0) |> List.last() |> Kernel.-(1),
+         s}
+    end
   end
 
   @impl true
