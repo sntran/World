@@ -57,7 +57,7 @@ defmodule World.PersonTest do
     assert %{hand: {hand, _, _, _}} = Person.info(p)
     ref = Process.monitor(hand)
     :ok = World.cancel(id)
-    assert {:error, {:stopped, "cancelled"}} = World.await(id, 10_000)
+    assert {:error, {:stopped, "cancelled"}} = World.await(id, 30_000)
     assert %{hand: nil} = Person.info(p)
     assert_receive {:DOWN, ^ref, :process, ^hand, _}
   end

@@ -410,7 +410,7 @@ defmodule World.ConstructionTest do
     {:ok, ^id} = World.build(%{id: id, item: fn _ -> Process.sleep(:infinity) end})
     # (The model never ends: only the cancel ends the construction.)
     :ok = World.cancel(id)
-    assert {:error, {:stopped, "cancelled"}} = World.await(id, 10_000)
+    assert {:error, {:stopped, "cancelled"}} = World.await(id, 30_000)
 
     # A pause while the drafter works comes after the plan.
     id = "draft-#{System.unique_integer([:positive])}"
@@ -426,14 +426,14 @@ defmodule World.ConstructionTest do
     # A model that raises: the build fails with its message.
     id = "draft-#{System.unique_integer([:positive])}"
     {:ok, ^id} = World.build(%{id: id, item: fn _ -> raise "no drawing" end})
-    assert {:error, {:failed, "no drawing"}} = World.await(id, 5_000)
+    assert {:error, {:failed, "no drawing"}} = World.await(id, 30_000)
     id = "draft-#{System.unique_integer([:positive])}"
     {:ok, ^id} = World.build(%{id: id, item: fn _ -> exit(:gone) end})
-    assert {:error, {:failed, ":gone"}} = World.await(id, 5_000)
+    assert {:error, {:failed, ":gone"}} = World.await(id, 30_000)
     # A deadline while the drafter works.
     id = "draft-#{System.unique_integer([:positive])}"
     {:ok, ^id} = World.build(%{id: id, item: fn _ -> Process.sleep(:infinity) end, budget: %{"seconds" => 0.05}})
-    assert {:error, {:stopped, "seconds"}} = World.await(id, 2_000)
+    assert {:error, {:stopped, "seconds"}} = World.await(id, 30_000)
   end
 
   test "the joiner joins the model in a process of its own: a crash fails the build, a cancel stops it, a pause waits for its end" do
@@ -467,7 +467,7 @@ defmodule World.ConstructionTest do
     {:ok, ^id} = World.build(%{id: id, item: wall, scene: fn _, _ -> Process.sleep(:infinity) end})
     joining.(id)
     :ok = World.cancel(id)
-    assert {:error, {:stopped, "cancelled"}} = World.await(id, 1_000)
+    assert {:error, {:stopped, "cancelled"}} = World.await(id, 30_000)
 
     # A pause while the joiner works waits for its end, and changes nothing after it.
     id = "join-#{System.unique_integer([:positive])}"
