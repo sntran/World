@@ -727,13 +727,41 @@ each person in a new VM (the VM is ready at 42 MB):
   a first heap of 16 or 32 MB for the build (176 and 167 MB), and a full
   sweep at each collection (148 MB).
 
-This fault is still open. The next steps: the size and the used part of the memory of
-WebAssembly ("The guard and the memory of WebAssembly") at each step,
-to see the gaps; the data of
-the people (the base mesh, the targets, the items) in the snapshot of
-the VM, so that it is low in the memory before a build; and a packed
-form (binaries) of a skinned mesh, so that a figure at near is about 3
-MB and not 13 MB.
+F4, part 7 (2026-12-25, plan 0024): the people at far and at mid fit
+the edge. With the guard of 60 MB, the factory refused each order of a
+person or of a traveler (422), at each level. Now it gives far and mid,
+and the bytes of each file are the same. The peak of the memory that the
+VM uses at the local edge, one order after the other in one VM:
+
+| Order | Before | After |
+|---|---|---|
+| `person`, far (the first order of the VM) | 63.9 MB | 50.1 MB |
+| `traveler` on the motorbike, far | 69.3 MB | 48.9 MB |
+| `person`, mid | 70.0 MB | 49.6 MB |
+| `traveler` on the motorbike, mid | 71.7 MB | 55.3 MB |
+| `person`, near | 88.2 MB | 67.8 MB (422) |
+
+- The data of a person (its mesh, its fit, its weights) stays in memory
+  as packed binaries, with floats of 64 bits (`World.People.Mesh`,
+  `World.People.Fit`, `World.People.Weights`). A name in them is a copy:
+  a part of a binary keeps the full binary, and so the text of each file
+  stayed too.
+- A module with much data as terms takes its memory in each VM that
+  loads it, and the first order of any blueprint loads the modules of
+  all of them. The drawings of the catalog (4.2 MB) and the shape space
+  of the wolf (2.1 MB) are compressed binaries in their modules now.
+- A plan of a construction had each part a second time.
+- The data of each different garment stayed for ever, so a VM had no
+  room after some persons in different clothes. Now the guard drops the
+  data of the items before a build, when the VM uses more than two
+  thirds of its limit (`World.People.Data.forget/0`). One VM made 17
+  persons in all the clothes and hair of the factory, at far and at mid.
+
+A person at near is still too large for the edge: the memory of
+WebAssembly goes to 129 MB. The guard refuses it; `mix world.order` on a
+computer builds it. The next step for it is a packed form of a skinned
+mesh in the build: the figure at near is 8 MB of terms at the edge, and
+the process that writes the GLB has all of it.
 
 ## The parts of a model
 
@@ -2432,7 +2460,7 @@ curl -N -H 'accept: text/event-stream' \
 | F1 | This file. The Worker at `world.mkfifo.com` serves the catalog and the review page. Done. |
 | F2 | Blueprints, orders and the receipt (`World.Orders`), `mix world.order`, the builder in the VM, the cache in R2. People, houses and framing are the first blueprints: they have options already. Done. |
 | F3 | The van blueprint, from the traces of DIY and from photos: the Ford Transit (high roof, medium roof, extended; cargo, crew and passenger windows), with the engine bay and the roof. Done. The Sprinter and the ProMaster come after their photos. |
-| F4 | People in the release (the data of MakeHuman in `priv/`), and less memory for the near level. |
+| F4 | People in the release (the data of MakeHuman in `priv/`), and less memory for a person. Far and mid fit the edge (plan 0024). Near does not. |
 | F5 | Drawings. |
 | F6 | Supplied parts (with the reader of `.wings` of step 5 of `README.md`). |
 | F7 | Orders from text: a language model writes an order or a scene from `/blueprints`, and the errors of the check go back to it until the order is correct. |

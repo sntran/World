@@ -18,7 +18,7 @@ defmodule World.People.Thin do
   back to its place in the item, so its line of the fit is the same
   line, and its UV is the one of its part.
   """
-  alias World.People.Data
+  alias World.People.{Data, Mesh}
   alias World.{Simplify, Vec}
 
   @budget 17_000
@@ -57,14 +57,14 @@ defmodule World.People.Thin do
     mesh = Data.parse_obj(obj)
 
     tris =
-      for f <- mesh.groups |> Map.values() |> Enum.concat(),
+      for f <- Mesh.faces(mesh),
           [a | rest] = f,
           [b, c] <- Enum.chunk_every(rest, 2, 1, :discard),
           do: [a, b, c]
 
     part = Simplify.parts(tris)
     # (World.Simplify is in meters: MakeHuman is in decimeters.)
-    points = mesh.points |> Tuple.to_list() |> Enum.map(&Vec.scale(&1, 0.1))
+    points = mesh |> Mesh.points() |> Enum.map(&Vec.scale(&1, 0.1))
     faces = for {t, i} <- Enum.with_index(tris), do: {Enum.map(t, &elem(&1, 0)), part[i]}
     %{faces: faces, ids: ids} = Simplify.collapse(points, faces, budget, [])
     old = List.to_tuple(ids)

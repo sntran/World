@@ -5,6 +5,8 @@ defmodule World.Animals.SpaceTest do
   alias World.Animals.{Shape, Space}
   alias World.Vec
 
+  doctest World.Animals.Space, only: [components: 1]
+
   defp bone(bones, name), do: Enum.find(bones, &(&1.name == name))
 
   test "the shape space of the wolf: a move for each point, the components, the templates it comes from" do
@@ -34,8 +36,8 @@ defmodule World.Animals.SpaceTest do
       assert v >= lo and v <= hi, k
     end
 
-    assert Animals.space("wolf") == sp and Animals.space("cat") == nil
     assert Space.get("cat") == nil
+    assert Animals.components("wolf") == 10 and Animals.components("cat") == 0
     refute Space.__mix_recompile__?()
   end
 
@@ -70,7 +72,7 @@ defmodule World.Animals.SpaceTest do
   end
 
   test "an animal from the space: the wolf with the numbers and the coefficients of the horse" do
-    horse = Animals.space("wolf")["animals"]["horse"]
+    horse = Space.get("wolf")["animals"]["horse"]
     a = Animals.animal("wolf", shape: horse["shape"], space: horse["space"])
     b = Animals.animal("wolf", shape: horse["shape"])
 

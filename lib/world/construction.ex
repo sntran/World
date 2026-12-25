@@ -167,7 +167,8 @@ defmodule World.Construction do
     drafter =
       spawn_monitor(fn ->
         Process.set_label({:drafter, job.id})
-        send(me, {:planned, self(), draft(job)})
+        # (A message is a copy: the garbage of the model goes before it. World.Detail.collect/1.)
+        send(me, {:planned, self(), World.Detail.collect(draft(job))})
       end)
 
     {:noreply, Map.merge(s, %{drafter: drafter, deferred: []})}
@@ -1048,11 +1049,7 @@ defmodule World.Construction do
         send(me, {:joined, self(), World.Detail.lean(true, fn -> scene.() |> GLB.encode() |> last(job) end)})
       end)
 
-    # The plan keeps its tasks, their ids and their trades, with no items: each task is done, and a
-    # person is 13 MB of terms. (The memory of the edge is 128 MB. The result of the construction has
-    # this plan too, and a message copies it.)
-    plan = %{s.plan | tasks: for(task <- s.plan.tasks, do: %{task | work: nil, item: nil}), parts: %{}}
-    s = %{s | item: nil, triangles: %{}, elements: %{}, made: %{}, plan: plan}
+    s = %{s | item: nil, triangles: %{}, elements: %{}, made: %{}}
     # (The collection runs after this state is in place: then the old state is garbage.)
     {:noreply, Map.merge(s, %{joiner: joiner, deferred: []}), {:continue, :collect}}
   end

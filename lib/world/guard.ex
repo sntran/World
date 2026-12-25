@@ -24,6 +24,10 @@ defmodule World.Guard do
   growth would go over the limit. On a native VM, it reads
   `World.memory/0`.
 
+  Before a build, the guard makes room: when the VM uses more than two
+  thirds of the limit, the data of the clothes and of the hair of the
+  persons before it goes (`World.People.Data.forget/0`).
+
   The limit is the key `:memory_mb` of the application environment of
   `:world` (from `WORLD_MEMORY_MB`), in MB. With no limit, `run/1` only
   runs the function.
@@ -85,6 +89,7 @@ defmodule World.Guard do
   end
 
   defp guarded(fun, bytes) do
+    if elem(World.memory(), 1) * 3 > bytes * 2, do: World.People.Data.forget()
     level = World.Detail.level()
     waiter = self()
 

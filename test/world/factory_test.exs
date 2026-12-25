@@ -344,7 +344,7 @@ defmodule World.FactoryTest do
       assert {:ok, <<"glTF", _::binary>>} = Orders.build(order, "far", "glb")
 
       # The shape space: only on a template with a space (the wolf).
-      horse = World.Animals.space("wolf")["animals"]["horse"]
+      horse = World.Animals.Space.get("wolf")["animals"]["horse"]
 
       spaced = %{
         "blueprint" => "animal",

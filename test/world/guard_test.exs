@@ -31,6 +31,48 @@ defmodule World.GuardTest do
     assert size == div(Guard.limit(), :erlang.system_info(:wordsize))
   end
 
+  test "before a build, the guard makes room: the data of the items of the persons goes, when the VM uses much" do
+    alias World.People.Data
+    kept? = fn key -> :persistent_term.get({Data, key}, nil) != nil end
+    base = Data.base()
+    shoes = Data.asset("clothes", "shoes01")
+    target = Data.target("asian-male-young")
+    item = {:asset, "clothes", "shoes01"}
+
+    # Much room: all of it stays.
+    Application.put_env(:world, :memory_mb, 100_000)
+    assert Guard.run(fn -> :built end) == {:ok, :built}
+    assert kept?.(item) and kept?.({:target, "asian-male-young"})
+
+    # The VM uses five sixths of the limit: the items and the targets go, the data of each person stays.
+    {_, used} = World.memory()
+    Application.put_env(:world, :memory_mb, div(used * 6, 5 * 1_000_000))
+    assert Guard.run(fn -> :built end) == {:ok, :built}
+    refute kept?.(item) or kept?.({:target, "asian-male-young"})
+    assert kept?.(:base)
+
+    # The next one reads them again.
+    assert Data.base() == base
+    assert Data.asset("clothes", "shoes01") == shoes
+    assert Data.target("asian-male-young") == target
+  end
+
+  test "a value of the cache is made one time, also when it is nil" do
+    alias World.People.Data
+    me = self()
+
+    make = fn ->
+      send(me, :made)
+      nil
+    end
+
+    on_exit(&Data.forget/0)
+    assert Data.cached({:test, :nothing}, make) == nil
+    assert Data.cached({:test, :nothing}, make) == nil
+    assert_received :made
+    refute_received :made
+  end
+
   test "a build that needs more memory than the limit stops with an error, and the VM and its caller go on" do
     Application.put_env(:world, :memory_mb, 1)
     assert Guard.limit() == 1_000_000

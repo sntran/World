@@ -56,3 +56,4 @@ builder does not change the requirements: I do.
 | 0021 | [People who move like people](0021-people-who-move-like-people.md) | Done (2026-11-26): R1 to R7 (#101); the look of the walk, the trousers at mid and far, and the three changes of the size of R7 (#102) |
 | 0022 | [What a project needs from a set: a task, the finish, one photo, the colors of the clothes](0022-what-a-set-needs.md) | Done (2026-12-19): R1 to R6, and audit 1 (section 9) |
 | 0023 | [Cheap to draw and fast to make: more models in a game, and a shorter wait for each](0023-cheap-to-draw-and-fast-to-make.md) | Done (2026-12-25): R1 to R7 (section 8) |
+| 0024 | [A person at the edge: the order of a person fits the memory of the factory](0024-a-person-at-the-edge.md) | Done (2026-12-25): R1 to R4 (section 8) |

@@ -16,10 +16,11 @@ defmodule World.Plan do
     count. A smaller assembly brings its own.
 
   The id of a task is the name of its node. A task uses the part with
-  shapes of its node (`uses`), and its work is to make that part
-  (`work`). `flat/1` puts the plans of the smaller assemblies into one
-  plan, and gives each task the trade of the people that make it
-  (`trade/1`).
+  shapes of its node (`uses`, its name). A plan has the names of the
+  items, not the items: a message copies a term with no sharing, so a
+  plan with the items took the memory of the model a second time.
+  `flat/1` puts the plans of the smaller assemblies into one plan, and
+  gives each task the trade of the people that make it (`trade/1`).
   """
   alias World.{Assembly, Figure, Part}
 
@@ -29,9 +30,9 @@ defmodule World.Plan do
     `:connect`), the name of its item, its station, the node and the port
     it connects to, its joint (the role of a joint, or `nil`), the ids
     of the tasks it waits for, the name of its part (`uses`, or `nil`),
-    the part to make (`work`, or `nil`), the trade of the people that
-    make it (`trade`), and on a site the days of its work and the days of
-    the wait after it (`days`, `wait`; `World.Site`).
+    the trade of the people that make it (`trade`), and on a site the days
+    of its work and the days of the wait after it (`days`, `wait`;
+    `World.Site`).
     """
     defstruct id: nil,
               action: nil,
@@ -43,7 +44,6 @@ defmodule World.Plan do
               joint: nil,
               waits: [],
               uses: nil,
-              work: nil,
               trade: nil,
               days: nil,
               wait: 0.0
@@ -96,7 +96,7 @@ defmodule World.Plan do
 
   @doc "The plan of a part, a figure or an assembly."
   def of(%Part{} = p), do: %__MODULE__{name: p.name, tasks: [make(p.name, p)], parts: parts([p])}
-  def of(%Figure{} = f), do: %__MODULE__{name: f.name, tasks: [%Task{id: f.name, action: :make, item: f.name, work: f}]}
+  def of(%Figure{} = f), do: %__MODULE__{name: f.name, tasks: [%Task{id: f.name, action: :make, item: f.name}]}
 
   def of(%Assembly{name: name, nodes: [{root, root_item, nil} | rest]}) do
     tasks = [make(root, root_item) | Enum.flat_map(rest, &step/1)]
@@ -130,7 +130,7 @@ defmodule World.Plan do
 
   # A part with shapes is the part of its task; a mark (no shapes) is not.
   defp uses(t, %Part{shapes: []}), do: t
-  defp uses(t, %Part{} = p), do: %{t | uses: p.name, work: p}
+  defp uses(t, %Part{} = p), do: %{t | uses: p.name}
 
   defp station(%Part{params: params}), do: params["station"]
   defp station(%Assembly{nodes: [{_, root, nil} | _]}), do: station(root)

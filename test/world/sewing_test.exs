@@ -4,7 +4,7 @@ defmodule World.SewingTest do
   alias World.Detail
   alias World.Sewing
   alias World.Vec
-  alias World.People.{Data, Human}
+  alias World.People.{Data, Fit, Human, Mesh}
 
   doctest Sewing
 
@@ -27,16 +27,17 @@ defmodule World.SewingTest do
       assert entry["license"] == "AGPL-3.0"
       assert entry["layer"] in 0..3
       assert Map.has_key?(Sewing.fabrics(), entry["fabric"])
-      assert tuple_size(a.fit.refs) == tuple_size(a.mesh.points)
-      assert MapSet.size(a.fit.delete) > 100
-      assert MapSet.disjoint?(a.fit.delete, head)
+      assert Fit.size(a.fit) == Mesh.size(a.mesh)
+      hidden = Fit.hidden(a.fit)
+      assert MapSet.size(hidden) > 100
+      assert MapSet.disjoint?(hidden, head)
 
       # Each point refers to one point of the body (or of the skirt of the
       # base mesh), with an offset out of it: the base of the layer and
       # the thickness of the fabric at least.
       least = Sewing.layers()[a.layer] + Sewing.fabrics()[entry["fabric"]].thick
 
-      for {[v, v, v], [1.0, +0.0, +0.0], d} <- Tuple.to_list(a.fit.refs) do
+      for {[v, v, v], [1.0, +0.0, +0.0], d} <- Fit.refs(a.fit) do
         assert v < 19158
         assert Vec.len(d) >= least - 1.0e-4
       end
@@ -110,7 +111,7 @@ defmodule World.SewingTest do
       a = Data.asset("clothes", name)
       {_, _, pts} = Human.dressed(gender: 0.0, bust: bust, clothes: clothes) |> Enum.find(&(elem(&1, 0) == name))
       pos = pts |> Enum.map(&elem(&1, 1)) |> List.to_tuple()
-      faces = a.mesh.groups |> Map.values() |> Enum.concat()
+      faces = Mesh.faces(a.mesh)
 
       {ring, normals} =
         Enum.reduce(faces, {%{}, %{}}, fn f, {ring, normals} ->
@@ -188,7 +189,7 @@ defmodule World.SewingTest do
 
   test "a down jacket is thicker than a softshell, with baffles" do
     thick = fn name ->
-      Data.asset("clothes", name).fit.refs |> Tuple.to_list() |> Enum.map(fn {_, _, d} -> Vec.len(d) end)
+      Data.asset("clothes", name).fit |> Fit.refs() |> Enum.map(fn {_, _, d} -> Vec.len(d) end)
     end
 
     down = thick.("world_down_jacket")
@@ -253,10 +254,10 @@ defmodule World.SewingTest do
     base = Data.base()
 
     {_, _, nz} =
-      base.groups
-      |> Map.fetch!("joint-neck")
+      base
+      |> Mesh.faces("joint-neck")
       |> Enum.concat()
-      |> Enum.map(&elem(base.points, elem(&1, 0)))
+      |> Enum.map(&Mesh.point(base, elem(&1, 0)))
       |> Vec.mean()
 
     # On the tops of the shoulders, near the neck: cloth up to the height of the neck.
@@ -287,9 +288,9 @@ defmodule World.SewingTest do
   # The points of a person under a garment (`World.People.Human.dressed/1`): the body point at rest (the
   # base mesh, dm), its position in the cloth, and its distance out of the body.
   defp under(clothes, options \\ []) do
-    base = Data.base().points
+    base = Data.base()
     [{_, _, pts} | _] = Human.dressed(gender: 1.0, clothes: clothes, clothes_options: options) |> Enum.reverse()
-    for {v, q, out} <- pts, v < 13380, do: {elem(base, v), q, out}
+    for {v, q, out} <- pts, v < 13380, do: {Mesh.point(base, v), q, out}
   end
 
   defp mean(xs), do: Enum.sum(xs) / length(xs)
@@ -352,10 +353,10 @@ defmodule World.SewingTest do
     # The hood up covers the back, the top and the sides of the head, with room for the hair, and not the
     # face; down, it is folded at the back of the neck.
     {_, _, zh} =
-      Data.base().groups
-      |> Map.fetch!("joint-head")
+      Data.base()
+      |> Mesh.faces("joint-head")
       |> Enum.concat()
-      |> Enum.map(&elem(Data.base().points, elem(&1, 0)))
+      |> Enum.map(&Mesh.point(Data.base(), elem(&1, 0)))
       |> Vec.mean()
 
     up = under(["world_rain_shell"], [%{hood: "up"}])
