@@ -64,13 +64,15 @@ defmodule World.Places do
   height of its ground (m, over the sea) and its point on the yard
   (`"yard"`; the point of the place is the game point `origin` of its
   terrain). A place with no terrain has no lots.
+
+  The heights are in `priv/places.json`, so the VM at the edge does not
+  read the tiles of the terrain (plan 0025, D2). A test compares each one
+  with `World.Terrain.height/2`.
   """
   def lots(%{"terrain" => t, "at" => [px, py]}) do
     [ox, oz] = t["origin"]
 
-    for %{"at" => [x, z]} = l <- t["lots"] do
-      Map.merge(l, %{"height" => Terrain.height(t["name"], {x, z}), "yard" => [px + x - ox, py + oz - z]})
-    end
+    for %{"at" => [x, z]} = l <- t["lots"], do: Map.put(l, "yard", [px + x - ox, py + oz - z])
   end
 
   def lots(_place), do: []
@@ -84,6 +86,9 @@ defmodule World.Places do
   in the frame of World from the game point `origin` at the height of the
   sea (x east, y north, z up). So a model on a lot stands at the point
   of the lot and the height of its ground.
+
+  The finished file of the ground is `ground_file/1`: only `mix
+  world.ground` and the tests build it.
   """
   def ground(%{"terrain" => t} = place) do
     [ox, oz] = t["origin"]
@@ -92,6 +97,20 @@ defmodule World.Places do
     mesh = Terrain.mesh(t["name"], {x0, z0, x1, z1}, t["step"], {ox, oz, 0.0}, :grass, pads)
     Part.new(place["name"] <> "_ground", :ground, [mesh], [])
   end
+
+  @doc """
+  The bytes of the ground of a place (`ground/1`): a GLB in the
+  compression of `World.Compress` (387 KB in place of 1.5 MB; an app must
+  know `EXT_meshopt_compression`). The points are at steps of 1/1024 m.
+  """
+  def ground_glb(place), do: place |> ground() |> World.Build.glb() |> World.Compress.glb()
+
+  @doc """
+  The path of the finished file of the ground of a place (`mix
+  world.ground` writes it): `priv/ground/NAME.glb`. The site gives it as a
+  static file, and the VM at the edge does not have it (plan 0025, D2).
+  """
+  def ground_file(name), do: Application.app_dir(:world, "priv/ground/#{name}.glb")
 
   @doc """
   The place of a model on a lot of a place with a terrain, in the frame
@@ -104,7 +123,7 @@ defmodule World.Places do
 
   @doc """
   The places for the map of the world page: a place with a terrain has
-  its lots (`lots/1`) and the path of its ground (`ground/1`, a GLB).
+  its lots (`lots/1`) and the path of its ground (`ground_file/1`, a GLB).
   """
   def view do
     for p <- all() do

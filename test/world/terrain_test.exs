@@ -128,6 +128,10 @@ defmodule World.TerrainTest do
     assert_in_delta Enum.at(top["yard"], 1), 800.0, 1.0e-9
     assert_in_delta top["height"], 138.32, 0.01
     assert_in_delta cape["height"], 1.34, 0.01
+    # The heights in priv/places.json are the heights of the tiles.
+    for %{"at" => [x, z], "height" => h} <- [top, cape],
+        do: assert_in_delta(h, Terrain.height("nui_nho", {x, z}), 1.0e-9)
+
     # The cape is 83.32 m to the west and 668.3 m to the south of the top.
     assert_in_delta hd(cape["yard"]), 700.0 - 83.32, 1.0e-6
     assert_in_delta Enum.at(cape["yard"], 1), 800.0 - 668.3, 1.0e-6
@@ -156,5 +160,19 @@ defmodule World.TerrainTest do
     [view] = for q <- Places.view(), q["terrain"], do: q
     assert view["terrain"]["ground"] == "/places/nui_nho/ground.glb"
     assert [%{"height" => _, "yard" => _}, _] = view["terrain"]["lots"]
+  end
+
+  @tag :tmp_dir
+  test "the files of priv/ground are the build of the code (else run mix world.ground)", %{tmp_dir: dir} do
+    ExUnit.CaptureIO.capture_io(fn -> Mix.Tasks.World.Ground.run(["--dir", dir]) end)
+    names = for p <- Places.all(), p["terrain"], do: p["name"] <> ".glb"
+    assert File.ls!(dir) == names and Enum.sort(File.ls!("priv/ground")) == names
+
+    for name <- names do
+      file = File.read!(Places.ground_file(Path.basename(name, ".glb")))
+      assert file == File.read!(Path.join(dir, name))
+      # The page gets it on each visit: 387 KB, and 1.5 MB with no compression.
+      assert byte_size(file) < 500_000
+    end
   end
 end

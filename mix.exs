@@ -66,7 +66,7 @@ defmodule World.MixProject do
   end
 
   defp no_site_files(release) do
-    for dir <- ~w(models kit makehuman),
+    for dir <- ~w(models kit makehuman ground terrain),
         do: File.rm_rf!(Path.join([release.path, "lib", "world-#{release.version}", "priv", dir]))
 
     release

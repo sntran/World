@@ -505,21 +505,14 @@ defmodule World.Service do
     json(conn, 200, %{"places" => World.Places.view(), "speed_kmh" => World.Places.data()["speed_kmh"]})
   end
 
-  # The ground of a place with a terrain (plan 0006, D3), made once.
+  # The ground of a place with a terrain: the finished file of
+  # `mix world.ground`. (At the edge, it is a static file of the site.)
   get "/places/:name/ground.glb" do
-    case World.Places.fetch(name) do
-      {:ok, %{"terrain" => _} = p} ->
-        glb =
-          with nil <- :persistent_term.get({World.Places, :ground, name}, nil) do
-            glb = World.Build.glb(World.Places.ground(p))
-            :persistent_term.put({World.Places, :ground, name}, glb)
-            glb
-          end
-
-        conn |> put_resp_content_type("model/gltf-binary", nil) |> send_resp(200, glb)
-
-      _ ->
-        json(conn, 404, %{"errors" => [%{"path" => "", "message" => "no such ground"}]})
+    with {:ok, %{"terrain" => _}} <- World.Places.fetch(name),
+         {:ok, glb} <- File.read(World.Places.ground_file(name)) do
+      conn |> put_resp_content_type("model/gltf-binary", nil) |> send_resp(200, glb)
+    else
+      _ -> json(conn, 404, %{"errors" => [%{"path" => "", "message" => "no such ground"}]})
     end
   end
 

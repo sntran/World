@@ -231,6 +231,7 @@
               1159.87,
               1893.39
             ],
+            "height": 138.32185175,
             "radius": 12.0,
             "turn": 180.0,
             "doc": "The top of the hill: the statue of Christ of the game (landmark chua_kito_vua, OSM way 235008112). The turn of 180 (the statue looks to the south, to the sea) is an estimate from the drone video of plan 0005."
@@ -241,6 +242,7 @@
               1076.55,
               2561.69
             ],
+            "height": 1.3368362500000048,
             "radius": 8.0,
             "turn": 180.0,
             "doc": "The cape of Nghinh Phong (landmark mui_nghinh_phong): the site of the first statue of 1972 (priv/history/tuong_chua_kito_vua_cong_truong.json). The turn is an estimate."

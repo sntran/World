@@ -18,7 +18,7 @@
                     1600.0,
                     2640.0
                 ],
-                "ground": "/test/js/fixtures/hill/ground.glb",
+                "ground": "/priv/ground/nui_nho.glb",
                 "lots": [
                     {
                         "at": [
