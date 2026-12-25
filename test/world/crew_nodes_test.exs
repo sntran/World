@@ -23,12 +23,26 @@ defmodule World.CrewNodesTest do
     assert Epmd.names(~c"127.0.0.1") == {:error, :address}
   end
 
-  # A port that no program uses now.
-  defp free_port do
-    {:ok, socket} = :gen_tcp.listen(0, [])
-    {:ok, port} = :inet.port(socket)
-    :gen_tcp.close(socket)
-    port
+  # Two ports that no program uses now. The system gives a port from 32768 up
+  # to each program that asks for any port (Mix does, in each VM). Such a port
+  # can go to another program before the node starts: the node then ends at its
+  # start (`eaddrinuse`), and the other node waits for it with no result.
+  defp free_ports do
+    20_000..32_000
+    |> Enum.shuffle()
+    |> Stream.filter(fn port ->
+      with {:ok, socket} <- :gen_tcp.listen(port, []), do: :gen_tcp.close(socket) == :ok, else: (_ -> false)
+    end)
+    |> Enum.take(2)
+  end
+
+  # The lines that a VM wrote up to now.
+  defp lines(port) do
+    receive do
+      {^port, {:data, {_, line}}} -> [line | lines(port)]
+    after
+      0 -> []
+    end
   end
 
   # The VM of a node of the test, as a port: its lines come as messages.
@@ -71,14 +85,15 @@ defmodule World.CrewNodesTest do
   end
 
   test "two nodes share their workers: a model has the same bytes with two nodes, and when the second node stops in the middle" do
-    {a, b} = {"lead#{free_port()}@127.0.0.1", "guest#{free_port()}@127.0.0.1"}
+    [p, q] = free_ports()
+    {a, b} = {"lead#{p}@127.0.0.1", "guest#{q}@127.0.0.1"}
     lead = vm("lead", a, [])
     guest = vm("guest", b, [{"WORLD_JOIN", a}])
     {:os_pid, guest_pid} = Port.info(guest, :os_pid)
 
     try do
       {status, seen, lines} = results(lead)
-      assert status == 0, Enum.join(lines, "\n")
+      assert status == 0, Enum.join(lines ++ ["The guest:" | lines(guest)], "\n")
       assert seen["workers"] == "#{2 * System.schedulers_online()}"
       # The jobs of one site: the tasks of each node did some.
       {here, there} = {String.to_integer(seen["jobs_here"]), String.to_integer(seen["jobs_there"])}
