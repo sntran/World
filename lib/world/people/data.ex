@@ -303,8 +303,28 @@ defmodule World.People.Data do
     end)
   end
 
+  @absent {__MODULE__, :absent}
+
   @doc """
-  A value made once and kept (`World.Sewing` keeps its cut with it).
+  Drop the data of the items (the clothes, the hair, the eyes and what the
+  build made from them) and of the targets: the next person that needs one
+  reads it again. The data that each person needs (the base mesh, the
+  skeleton, the weights of the skin) stays: its key is an atom, and the key
+  of an item is a tuple.
+
+  The data of six persons in different clothes takes 14 MB, and the edge
+  has 60 MB for all of the VM: with no end to it, the fourth person had no
+  room (plan 0024). `World.Guard` calls this before a build when the VM uses
+  much of its limit. A build that has an item at that time keeps it.
+  """
+  def forget do
+    for {{__MODULE__, key} = k, _} <- :persistent_term.get(), is_tuple(key), do: :persistent_term.erase(k)
+    :ok
+  end
+
+  @doc """
+  A value made once and kept (`World.Sewing` keeps its cut with it), until
+  `forget/0` when its key is a tuple.
 
   A parse makes much garbage. A short process parses and puts the
   value in `:persistent_term`: its heap goes at its end, and the caller
@@ -314,8 +334,9 @@ defmodule World.People.Data do
   def cached(key, fun) do
     k = {__MODULE__, key}
 
-    case :persistent_term.get(k, nil) do
-      nil ->
+    # (A value can be nil: an item with no swatch.)
+    case :persistent_term.get(k, @absent) do
+      @absent ->
         {pid, ref} =
           spawn_monitor(fn ->
             try do
@@ -330,7 +351,8 @@ defmodule World.People.Data do
         :erlang.garbage_collect()
 
         receive do
-          {:DOWN, ^ref, :process, ^pid, :normal} -> :persistent_term.get(k)
+          # (It looks again: `forget/0` can run before this line.)
+          {:DOWN, ^ref, :process, ^pid, :normal} -> cached(key, fun)
           {:DOWN, ^ref, :process, ^pid, {:raise, kind, reason, stack}} -> :erlang.raise(kind, reason, stack)
         end
 
@@ -486,8 +508,13 @@ defmodule World.People.Data do
 
   @doc "A target by its name: a list of `{point, {dx, dy, dz}}`, in decimeters."
   def target(name) do
+    decode(packed_target(name))
+  end
+
+  defp packed_target(name) do
     load_targets([name])
-    decode(:persistent_term.get({__MODULE__, {:target, name}}))
+    # (Nil: `forget/0` ran between the two steps.)
+    :persistent_term.get({__MODULE__, {:target, name}}, nil) || packed_target(name)
   end
 
   @doc """
@@ -496,8 +523,7 @@ defmodule World.People.Data do
   list of the target, which takes more memory than the points.
   """
   def move(points, name, w) do
-    load_targets([name])
-    {idx, dx, dy, dz} = :persistent_term.get({__MODULE__, {:target, name}})
+    {idx, dx, dy, dz} = packed_target(name)
     # (An index is a step from the index before it: the first one from -1 is 1 more.)
     move(points, 1, idx, dx, dy, dz, w)
   end
