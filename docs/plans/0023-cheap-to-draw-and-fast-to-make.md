@@ -138,5 +138,5 @@ models).
 
 Step 6 (2026-12-24), the end checks. The validator of Khronos has no
 message for 40 files with hulls. The check of the shapes against `main`
-has 23 changed models (the far level of the animals, step 2) and no
-level that is worse.
+has 24 changed models (the far level of the animals, step 2, and of the
+cart with its dog) and no level that is worse.
