@@ -1,6 +1,6 @@
 # 0024 A person at the edge: the order of a person fits the memory of the factory
 
-Status: In progress. R1 to R3 are done; the end checks (R4) come next.
+Status: Done (2026-12-25). R1 to R4 are done, with their tests (section 8).
 
 ## 1. Goal
 
@@ -72,4 +72,5 @@ The peak of the memory that the VM uses (MB), in one VM, one order after the oth
 - **The modules** (R1): the drawings take 0.14 MB (before: 4.2 MB), the shape space of the wolf 0.11 MB (before: 2.1 MB). The decode of all the drawings together takes 6 ms on a computer.
 - **One VM, many persons** (R3). The unchanged edge of the branch (`wrangler dev`, `WORLD_MEMORY_MB` 60) made 17 persons, with each garment and each hair of the factory one time, at far and at mid, one after the other: 34 of 34 files. The VM uses 38 to 42 MB between two builds, and its size is 80 MB at the end. A file takes 1.1 to 7.8 s. Travelers in the car, on the motorbike and on the bicycle come too (8 of 8 files). An order at near gets 422, and the next order at far gives its file.
 - **A group.** The whole file of the blueprint `exercise` (7 people) gets 422 at far and at mid. Its parts list and each of its 7 persons come, at the two levels (14 of 14 parts, 1.4 to 3.8 s each).
+- **The same bytes** (R4). 134 files of persons have the same hash as with `main`: each garment, each hair, the travelers and the parts of the kit. The builds of these files take 100 to 119 s in all (before: 130 s).
 - **What stays open.** The near level (section 3): the largest part of the peak is the figure (8 MB of terms) in the process that writes the GLB, and the tangents of the skin. And the size of the VM goes to 80 MB with many persons, 100 MB after an order at near. The live VM can end at such a size with no failed build (`docs/factory.md`, "Three orders at one time, with the record"): then the next request starts it again.
