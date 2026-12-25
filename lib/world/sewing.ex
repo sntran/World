@@ -39,7 +39,7 @@ defmodule World.Sewing do
 
   The license is that of World (AGPL-3.0).
   """
-  alias World.People.Data
+  alias World.People.{Data, Mesh}
   alias World.Vec
 
   # The base of each layer (dm out of the body).
@@ -574,11 +574,11 @@ defmodule World.Sewing do
   """
   def landmarks do
     Data.cached(:sewing_landmarks, fn ->
-      %{points: points} = Data.base()
+      base = Data.base()
       y = fn g -> g |> joint() |> elem(1) end
 
       ys =
-        for {v, d} <- Data.target("breast/breast-point-decr"), Vec.len(d) > 0.02, do: elem(elem(points, v), 1)
+        for {v, d} <- Data.target("breast/breast-point-decr"), Vec.len(d) > 0.02, do: elem(Mesh.point(base, v), 1)
 
       %{
         head: y.("joint-head"),
@@ -588,7 +588,7 @@ defmodule World.Sewing do
         knee: y.("joint-l-knee"),
         ankle: y.("joint-l-ankle"),
         nipple:
-          Data.target("breast/nipple-point-decr") |> Enum.map(fn {v, _} -> elem(elem(points, v), 1) end) |> mean(),
+          Data.target("breast/nipple-point-decr") |> Enum.map(fn {v, _} -> elem(Mesh.point(base, v), 1) end) |> mean(),
         underbust: Enum.min(ys)
       }
     end)
@@ -624,7 +624,7 @@ defmodule World.Sewing do
 
   # (A garment with the options of an order, `variant`, is not kept: there can be many.)
   defp sewn(g) do
-    %{points: points, uvs: uvs} = Data.base()
+    base = Data.base()
     fabric = Map.fetch!(@fabrics, g.fabric)
     %{faces: faces, pieces: of} = cut(g)
     by_name = Map.new(g.pieces, &{&1.name, &1})
@@ -643,11 +643,11 @@ defmodule World.Sewing do
       IO.iodata_to_binary([
         "# The garment #{g.name} of World (World.Sewing).\n",
         for v <- vs do
-          {x, y, z} = Vec.add(elem(points, v), Map.fetch!(offsets, v))
+          {x, y, z} = Vec.add(Mesh.point(base, v), Map.fetch!(offsets, v))
           ["v ", num(x), " ", num(y), " ", num(z), "\n"]
         end,
         for t <- ts do
-          {u, w} = elem(uvs, t)
+          {u, w} = Mesh.uv(base, t)
           ["vt ", num(u), " ", num(w), "\n"]
         end,
         "g #{g.name}\n",
@@ -682,14 +682,14 @@ defmodule World.Sewing do
   defp cut(g), do: Data.cached({:sewing_cut, g.name}, fn -> pieces(g) end)
 
   defp pieces(g) do
-    %{groups: groups} = Data.base()
+    base = Data.base()
 
     g.pieces
     |> Enum.group_by(& &1.on)
     |> Enum.reduce(%{faces: [], pieces: %{}}, fn {on, pieces}, acc ->
       tests = Enum.map(pieces, &{&1.name, pattern(&1)})
       of = fn v -> for {name, inside?} <- tests, inside?.(v), do: name end
-      faces = groups |> Map.fetch!(on) |> Enum.filter(fn f -> Enum.all?(f, &(of.(elem(&1, 0)) != [])) end)
+      faces = base |> Mesh.faces(on) |> Enum.filter(fn f -> Enum.all?(f, &(of.(elem(&1, 0)) != [])) end)
       names = faces |> points_of() |> Map.new(&{&1, of.(&1)})
       %{faces: acc.faces ++ faces, pieces: Map.merge(acc.pieces, names)}
     end)
@@ -697,7 +697,7 @@ defmodule World.Sewing do
 
   # The pattern of a piece: a test of a point of the base mesh.
   defp pattern(piece) do
-    %{points: points} = Data.base()
+    base = Data.base()
     bone = dominant()
     {low, high} = Map.get(piece, :y, {nil, nil})
     low = level(low, -100.0)
@@ -710,7 +710,7 @@ defmodule World.Sewing do
     {_, _, zh} = joint("joint-head")
 
     fn v ->
-      {x, y, z} = p = elem(points, v)
+      {x, y, z} = p = Mesh.point(base, v)
       b = Map.get(bone, v)
 
       y >= low and y <= high and
@@ -778,8 +778,7 @@ defmodule World.Sewing do
   # shorts, the room at the hem, the baffles, the folds of a gathered band
   # and the folded hood) and the thickness.
   defp offset(piece, v, layer, fabric) do
-    %{points: points} = Data.base()
-    {x, y, z} = elem(points, v)
+    {x, y, z} = Mesh.point(Data.base(), v)
     l = landmarks()
     {low, _} = Map.get(piece, :y, {nil, nil})
     hem = level(low, l.ankle)
@@ -829,8 +828,8 @@ defmodule World.Sewing do
 
   # The mean of the points of a group of the base mesh (a joint).
   defp joint(g) do
-    %{points: points, groups: groups} = Data.base()
-    groups |> Map.fetch!(g) |> points_of() |> Enum.map(&elem(points, &1)) |> Vec.mean()
+    base = Data.base()
+    base |> Mesh.faces(g) |> points_of() |> Enum.map(&Mesh.point(base, &1)) |> Vec.mean()
   end
 
   # The bone with the largest weight of each point of the body.
@@ -851,11 +850,11 @@ defmodule World.Sewing do
   defp normal(surface, v) do
     normals =
       Data.cached({:sewing_normals, surface}, fn ->
-        %{groups: groups} = Data.base()
-        points = World.People.Human.cloth_points(Data.base().points)
+        base = Data.base()
+        points = base |> Mesh.points() |> List.to_tuple() |> World.People.Human.cloth_points()
 
-        groups
-        |> Map.fetch!(surface)
+        base
+        |> Mesh.faces(surface)
         |> Enum.reduce(%{}, fn f, acc ->
           [a, b, c, d] = Enum.map(f, &elem(points, elem(&1, 0)))
           n = Vec.cross(Vec.sub(c, a), Vec.sub(d, b))
@@ -884,8 +883,8 @@ defmodule World.Sewing do
 
   defp neighbors do
     Data.cached(:sewing_ring, fn ->
-      Data.base().groups
-      |> Map.fetch!("body")
+      Data.base()
+      |> Mesh.faces("body")
       |> Enum.reduce(%{}, fn f, acc ->
         vs = Enum.map(f, &elem(&1, 0))
         Enum.reduce(vs, acc, fn v, acc -> Map.update(acc, v, vs -- [v], &Enum.uniq(&1 ++ (vs -- [v]))) end)

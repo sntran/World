@@ -50,7 +50,7 @@ defmodule World.People.Face do
   sides, the mouth to the sides, the rolls and the shrugs of the lips,
   `mouthClose`, `mouthLowerDown`, `cheekPuff` and `tongueOut`.
   """
-  alias World.People.Data
+  alias World.People.{Data, Mesh}
 
   @visemes [
     {"sil", %{}},
@@ -182,13 +182,13 @@ defmodule World.People.Face do
   # of the person is +x in MakeHuman; 0.05 units is 5 mm).
   defp mix(race, units) do
     total = race |> Map.values() |> Enum.sum()
-    points = Data.base().points
+    base = Data.base()
 
     for unit <- units,
         {u, k, side} = with({u, k} <- unit, do: {u, k, nil}),
         {r, w} <- race,
         {i, d} <- Data.expression("units/#{r}/#{u}"),
-        f = k * w / total * part(side, elem(elem(points, i), 0)),
+        f = k * w / total * part(side, elem(Mesh.point(base, i), 0)),
         f != 0.0,
         reduce: %{} do
       acc -> Map.update(acc, i, scale(d, f), &add(&1, scale(d, f)))

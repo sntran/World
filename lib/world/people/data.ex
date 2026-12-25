@@ -8,25 +8,28 @@ defmodule World.People.Data do
   The units of MakeHuman are decimeters, with +Y up and the front to +Z.
   Each function reads its file once (`World.People.Files`: from the
   folder, or at the edge from the static files of the site), then keeps
-  the data in `:persistent_term`.
+  the data in `:persistent_term`: the meshes and the fits packed
+  (`World.People.Mesh`, `World.People.Fit`), because the edge has 60 MB for
+  all of the VM (plan 0024).
   """
 
-  alias World.People.Files
+  alias World.People.{Files, Fit, Mesh}
 
   @doc "The folder of the data (in `priv/`; the release of the edge has none, `World.People.Files`)."
   def dir, do: Path.join(:code.priv_dir(:world), "makehuman")
 
-  @doc """
-  The base mesh: `%{points: tuple of {x, y, z}, uvs: tuple of {u, v},
-  groups: %{name => [face]}}`. A face is a list of `{point, uv}` indices.
-  """
+  @doc "The base mesh (`World.People.Mesh`), with its groups: the body, the helpers and the joints."
   def base, do: cached(:base, fn -> parse_obj(read_gz("base.obj.gz")) end)
 
   @doc "The skeleton: a map of each bone to its head, tail, parent and roll."
   def rig, do: cached(:rig, fn -> JSON.decode!(read_gz("rig.json.gz")) end)
 
-  @doc "The weights: a map of each bone to a list of `[point, weight]`."
-  def weights, do: cached(:weights, fn -> read_gz("weights.json.gz") |> JSON.decode!() |> Map.fetch!("weights") end)
+  @doc """
+  The weights: a map of each bone to a list of `[point, weight]`. Each call
+  reads the file: a user keeps only what it makes from them
+  (`World.People.Weights`), and as terms they are 1.3 MB at the edge.
+  """
+  def weights, do: read_gz("weights.json.gz") |> JSON.decode!() |> Map.fetch!("weights")
 
   @doc """
   The names of the targets of the body (of an adult, of a child and of a
@@ -191,9 +194,9 @@ defmodule World.People.Data do
   end
 
   @doc """
-  An asset by its kind and name: its mesh (as `base/0`), its fit to the
-  body, the path of its texture (or nil), the mean color of the texture,
-  the mean of a gray texture (`gray`, a hair: its color is the factor of
+  An asset by its kind and name: its mesh (`World.People.Mesh`), its fit
+  to the body (`World.People.Fit`), the path of its texture (or nil), the
+  mean color of the texture, the mean of a gray texture (`gray`, a hair: its color is the factor of
   its material), and if it is transparent. A garment of World
   (`World.Sewing`) also has its layer (1 for the other clothes), the shape
   that it gives to the body (a list of `{target, weight}`) and its drape
@@ -261,13 +264,14 @@ defmodule World.People.Data do
   """
   def body_points do
     cached(:body_points, fn ->
-      %{points: points, groups: groups} = base()
-      body = groups |> Map.fetch!("body") |> Enum.flat_map(fn f -> Enum.map(f, &elem(&1, 0)) end) |> Enum.uniq()
+      mesh = base()
+      points = mesh |> Mesh.points() |> List.to_tuple()
+      body = mesh |> Mesh.reduce("body", [], &[&1 | &2]) |> Enum.reverse() |> Enum.uniq()
       cell = fn {x, y, z} -> {floor(x / 0.5), floor(y / 0.5), floor(z / 0.5)} end
       grid = Enum.group_by(body, &cell.(elem(points, &1)))
 
       helpers =
-        for g <- ["helper-tights", "helper-skirt"], f <- Map.fetch!(groups, g), {v, _} <- f, uniq: true, do: v
+        for g <- ["helper-tights", "helper-skirt"], f <- Mesh.faces(mesh, g), {v, _} <- f, uniq: true, do: v
 
       Map.new(helpers, fn h -> {h, nearest(points, grid, cell.(elem(points, h)), elem(points, h), 1)} end)
     end)
@@ -337,27 +341,47 @@ defmodule World.People.Data do
 
   defp read_gz(path), do: :zlib.gunzip(Files.read!(Path.join(dir(), path)))
 
-  @doc "Parse the text of an OBJ file: points, UV and faces by group."
+  @doc """
+  Parse the text of an OBJ file: a `World.People.Mesh` with its points, its UVs
+  and its faces by group. It goes line by line into the packed form, with no
+  list of the lines: the base mesh has 60,000 of them.
+  """
   def parse_obj(text) do
     {ps, uvs, groups, _} =
-      text
-      |> String.split("\n")
-      |> Enum.reduce({[], [], %{}, "default"}, fn line, {ps, uvs, groups, g} = acc ->
+      lines(text, {"", "", %{}, "default"}, fn line, {ps, uvs, groups, g} = acc ->
         case String.split(line) do
-          ["v", x, y, z | _] -> {[{num(x), num(y), num(z)} | ps], uvs, groups, g}
-          ["vt", u, v | _] -> {ps, [{num(u), num(v)} | uvs], groups, g}
-          ["g", name | _] -> {ps, uvs, groups, name}
-          ["usemtl" | _] -> acc
-          ["f" | corners] -> {ps, uvs, Map.update(groups, g, [face(corners)], &[face(corners) | &1]), g}
-          _ -> acc
+          ["v", x, y, z | _] ->
+            {<<ps::binary, num(x)::float-little, num(y)::float-little, num(z)::float-little>>, uvs, groups, g}
+
+          ["vt", u, v | _] ->
+            {ps, <<uvs::binary, num(u)::float-little, num(v)::float-little>>, groups, g}
+
+          ["g", name | _] ->
+            {ps, uvs, groups, name}
+
+          ["f" | corners] ->
+            face = Mesh.pack(face(corners))
+            {ps, uvs, Map.update(groups, g, face, &<<&1::binary, face::binary>>), g}
+
+          _ ->
+            acc
         end
       end)
 
-    %{
-      points: ps |> Enum.reverse() |> List.to_tuple(),
-      uvs: uvs |> Enum.reverse() |> List.to_tuple(),
-      groups: Map.new(groups, fn {k, fs} -> {k, Enum.reverse(fs)} end)
+    # (A binary that grows has free space at its end, and a name is a part of the text: the copies have none.)
+    %Mesh{
+      points: :binary.copy(ps),
+      uvs: :binary.copy(uvs),
+      groups: Map.new(groups, fn {name, faces} -> {:binary.copy(name), :binary.copy(faces)} end)
     }
+  end
+
+  # The value of `fun.(line, acc)` for each line of a text, one after the other.
+  defp lines(text, acc, fun) do
+    case :binary.split(text, "\n") do
+      [line, rest] -> lines(rest, fun.(line, acc), fun)
+      [line] -> fun.(line, acc)
+    end
   end
 
   defp face(corners) do
@@ -377,15 +401,13 @@ defmodule World.People.Data do
   end
 
   @doc """
-  Parse a fit file (`.mhclo` or `.proxy`): the three scales, a reference
-  for each point of the asset, and the points of the body that the asset
-  hides.
+  Parse a fit file (`.mhclo` or `.proxy`): a `World.People.Fit` with the three
+  scales, a reference for each point of the asset, and the points of the
+  body that the asset hides.
   """
   def parse_fit(text) do
-    lines = String.split(text, "\n")
-
     {fit, _} =
-      Enum.reduce(lines, {%{scales: %{}, refs: [], delete: []}, :head}, fn line, {fit, mode} ->
+      lines(text, {%{scales: %{}, refs: "", delete: []}, :head}, fn line, {fit, mode} ->
         words = String.split(line)
 
         cond do
@@ -402,10 +424,10 @@ defmodule World.People.Data do
             {put_scale(fit, words), mode}
 
           mode == :verts and length(words) == 9 ->
-            {%{fit | refs: [ref9(words) | fit.refs]}, mode}
+            {put_ref(fit, ref9(words)), mode}
 
           mode == :verts and length(words) == 1 ->
-            {%{fit | refs: [{[String.to_integer(hd(words))], [1.0], {0.0, 0.0, 0.0}} | fit.refs]}, mode}
+            {put_ref(fit, {[String.to_integer(hd(words))], [1.0], {0.0, 0.0, 0.0}}), mode}
 
           mode == :delete ->
             {%{fit | delete: [words | fit.delete]}, mode}
@@ -413,16 +435,19 @@ defmodule World.People.Data do
           # A line of words between "verts" and the first reference (as
           # "material") does not end the references.
           true ->
-            {fit, if(mode == :verts and fit.refs != [], do: :tail, else: mode)}
+            {fit, if(mode == :verts and fit.refs != "", do: :tail, else: mode)}
         end
       end)
 
-    delete = fit.delete |> Enum.reverse() |> List.flatten() |> ranges()
-    %{fit | refs: fit.refs |> Enum.reverse() |> List.to_tuple(), delete: MapSet.new(delete)}
+    delete = fit.delete |> Enum.reverse() |> List.flatten() |> ranges() |> Enum.uniq() |> Enum.sort()
+    %Fit{scales: fit.scales, refs: :binary.copy(fit.refs), delete: for(v <- delete, into: "", do: <<v::little-16>>)}
   end
 
+  defp put_ref(fit, ref), do: %{fit | refs: fit.refs <> Fit.pack(ref)}
+
   defp put_scale(fit, [axis, a, b, d]),
-    do: put_in(fit, [:scales, axis], {String.to_integer(a), String.to_integer(b), num(d)})
+    # (The name is a part of the text, which must not stay with the fit.)
+    do: put_in(fit, [:scales, :binary.copy(axis)], {String.to_integer(a), String.to_integer(b), num(d)})
 
   defp ref9(words) do
     [v1, v2, v3 | rest] = words
@@ -464,6 +489,36 @@ defmodule World.People.Data do
     load_targets([name])
     decode(:persistent_term.get({__MODULE__, {:target, name}}))
   end
+
+  @doc """
+  The points (a list of the points of the base mesh) with a target at the
+  weight `w`. It goes along the points and the packed target at one time: no
+  list of the target, which takes more memory than the points.
+  """
+  def move(points, name, w) do
+    load_targets([name])
+    {idx, dx, dy, dz} = :persistent_term.get({__MODULE__, {:target, name}})
+    # (An index is a step from the index before it: the first one from -1 is 1 more.)
+    move(points, 1, idx, dx, dy, dz, w)
+  end
+
+  defp move(points, _extra, <<>>, <<>>, <<>>, <<>>, _w), do: points
+
+  defp move(points, extra, <<d::little-16, idx::binary>>, dx, dy, dz, w),
+    do: skip(points, d + extra - 1, idx, dx, dy, dz, w)
+
+  defp skip(
+         [{x, y, z} | points],
+         0,
+         idx,
+         <<a::little-signed-16, dx::binary>>,
+         <<b::little-signed-16, dy::binary>>,
+         <<c::little-signed-16, dz::binary>>,
+         w
+       ),
+       do: [{x + w * (a * 0.0025), y + w * (b * 0.0025), z + w * (c * 0.0025)} | move(points, 0, idx, dx, dy, dz, w)]
+
+  defp skip([p | points], n, idx, dx, dy, dz, w), do: [p | skip(points, n - 1, idx, dx, dy, dz, w)]
 
   @doc "A unit of an expression by its name (`units/ORIGIN/mouth-UNIT`), as `target/1`."
   def expression(name), do: decode(Map.fetch!(expressions(), name))

@@ -15,7 +15,7 @@ defmodule World.People.Human do
     clothes on it.
   """
   alias World.{Detail, Figure, Frame, Part, Port, Scene, Vec}
-  alias World.People.{Data, Face, Joints, Parts, Pose, Skeleton, Skin}
+  alias World.People.{Data, Face, Fit, Joints, Mesh, Parts, Pose, Skeleton, Skin, Weights}
   require Data
 
   @blink ~w(eyeBlinkLeft eyeBlinkRight)
@@ -115,16 +115,17 @@ defmodule World.People.Human do
     base = Data.base()
     o = Map.put(o, :rest, Face.rest(o.face))
     clothes = items(o)
-    points = base.points |> morph(o) |> worn(clothes) |> rest_face(o)
+    # (A collection after each big step: World.Detail.collect/1.)
+    points = base_points() |> morph(o) |> Detail.collect() |> worn(clothes) |> rest_face(o) |> Detail.collect()
     o = Map.put(o, :ground, ground(base, points, clothes))
     bones = skeleton(points, o.ground)
-    weights = Detail.collect(vertex_weights(Enum.map(bones, & &1.name)))
+    weights = skin_weights()
     level = Detail.level()
 
     {prims, materials} =
       case level do
         :near -> near(base, points, weights, o, clothes)
-        _ -> proxy(cloth(points), weights, o, clothes, level)
+        _ -> proxy(points |> cloth() |> Detail.collect(), weights, o, clothes, level)
       end
 
     {prims, materials} = helmet({prims, materials}, points, weights, bones, o)
@@ -240,9 +241,7 @@ defmodule World.People.Human do
     head = Enum.find_index(bones, &(&1.name == "head"))
 
     {{x0, y0, _}, {x1, y1, _}} =
-      Vec.bounds(
-        for {v, ws} <- weights, Enum.any?(ws, fn {b, w} -> b == head and w >= 0.5 end), do: to_world(elem(points, v))
-      )
+      Vec.bounds(for(v <- Weights.on(weights, head), do: to_world(elem(points, v))))
 
     {x1 - x0, y1 - y0}
   end
@@ -259,7 +258,7 @@ defmodule World.People.Human do
     base = Data.base()
     o = Map.put(o, :rest, Face.rest(o.face))
     clothes = items(o)
-    points = base.points |> morph(o) |> worn(clothes) |> rest_face(o)
+    points = base_points() |> morph(o) |> worn(clothes) |> rest_face(o)
     Skeleton.new(skeleton(points, ground(base, points, clothes)))
   end
 
@@ -274,12 +273,12 @@ defmodule World.People.Human do
   def footprint(opts \\ [], side \\ "l") when side in ["l", "r"] do
     o = Map.new(Keyword.merge(@defaults, Keyword.put(opts, :clothes, [])))
     base = Data.base()
-    points = morph(base.points, o)
+    points = morph(base_points(), o)
     g = ground(base, points, [])
     sign = if side == "l", do: -1, else: 1
 
     foot =
-      for f <- Map.fetch!(base.groups, "body"),
+      for f <- Mesh.faces(base, "body"),
           {v, _} <- f,
           {x, y, z} = to_world(elem(points, v)),
           z - g < 0.12 and x * sign > 0.02,
@@ -314,13 +313,13 @@ defmodule World.People.Human do
     o = Map.new(Keyword.merge(@defaults, opts))
     o = Map.put(o, :rest, Face.rest(o.face))
     clothes = items(o)
-    points = Data.base().points |> morph(o) |> worn(clothes) |> rest_face(o) |> cloth()
+    points = base_points() |> morph(o) |> worn(clothes) |> rest_face(o) |> cloth()
 
     for c <- clothes do
       q = positions(c, points)
 
       items =
-        for {{[v | _], _, _}, i} <- Enum.with_index(Tuple.to_list(c.fit.refs)),
+        for {{[v | _], _, _}, i} <- Enum.with_index(Fit.refs(c.fit)),
             do: {v, elem(q, i), Vec.len(Vec.sub(elem(q, i), elem(points, v)))}
 
       {c.name, c.layer, items}
@@ -655,6 +654,8 @@ defmodule World.People.Human do
   end
 
   # A tuple of points with the points of a map (an index to a point) in their places, in one copy.
+  defp put_all(points, moved) when moved == %{}, do: points
+
   defp put_all(points, moved) do
     points |> Tuple.to_list() |> Enum.with_index(fn p, i -> Map.get(moved, i, p) end) |> List.to_tuple()
   end
@@ -665,22 +666,23 @@ defmodule World.People.Human do
   defp nipples do
     Data.cached(:nipples, fn ->
       base = Data.base()
+      points = base_points()
       ring = neighbors(base)
 
       # (The points of the body are the first 13,380 points of the base mesh.)
       nipple =
         for {v, d} <- Data.target("breast/nipple-point-decr"), v < 13_380, Vec.len(d) > 0.01, do: v
 
-      side = fn v -> if elem(elem(base.points, v), 0) > 0, do: 1, else: -1 end
+      side = fn v -> if elem(elem(points, v), 0) > 0, do: 1, else: -1 end
       area = Enum.uniq(nipple ++ Enum.flat_map(nipple, &Map.fetch!(ring, &1)))
       set = MapSet.new(area)
 
       normal =
         for(
-          f <- Map.fetch!(base.groups, "body"),
+          f <- Mesh.faces(base, "body"),
           [a, b, c, d] = vs = Enum.map(f, &elem(&1, 0)),
           Enum.all?(vs, &MapSet.member?(set, &1)),
-          [pa, pb, pc, pd] = Enum.map([a, b, c, d], &elem(base.points, &1)),
+          [pa, pb, pc, pd] = Enum.map([a, b, c, d], &elem(points, &1)),
           do: {side.(a), Vec.cross(Vec.sub(pc, pa), Vec.sub(pd, pb))}
         )
         |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
@@ -775,18 +777,14 @@ defmodule World.People.Human do
   defp add_targets(points, weights) do
     # (One read of the pack for all the targets that the cache does not have.)
     Data.load_targets(Enum.map(weights, &elem(&1, 0)))
-    arr = :array.from_list(Tuple.to_list(points))
 
     weights
-    |> Enum.reduce(arr, fn {name, w}, arr ->
-      Enum.reduce(Data.target(name), arr, fn {i, {dx, dy, dz}}, arr ->
-        {x, y, z} = :array.get(i, arr)
-        :array.set(i, {x + w * dx, y + w * dy, z + w * dz}, arr)
-      end)
-    end)
-    |> :array.to_list()
+    |> Enum.reduce(Tuple.to_list(points), fn {name, w}, points -> Data.move(points, name, w) end)
     |> List.to_tuple()
   end
+
+  # The points of the base mesh at rest, by their index.
+  defp base_points, do: Data.base() |> Mesh.points() |> List.to_tuple()
 
   @doc "A point of MakeHuman (decimeters, +Y up, front +Z) in the axes of World (meters)."
   def to_world({x, y, z}), do: {-x * 0.1, z * 0.1, y * 0.1}
@@ -800,8 +798,7 @@ defmodule World.People.Human do
     rig = Data.rig()
 
     center = fn cube ->
-      faces = Map.fetch!(base.groups, cube)
-      idx = faces |> List.flatten() |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+      idx = base |> Mesh.reduce(cube, [], &[&1 | &2]) |> Enum.reverse() |> Enum.uniq()
       idx |> Enum.map(&elem(points, &1)) |> Vec.mean() |> to_world() |> Vec.sub({0.0, 0.0, ground})
     end
 
@@ -871,52 +868,31 @@ defmodule World.People.Human do
   # foot can be under the sole of a shoe, and the person then stands on
   # the shoe.
   defp ground(base, points, clothes) do
-    hidden = clothes |> Enum.map(& &1.fit.delete) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
-    body = for f <- Map.fetch!(base.groups, "body"), {v, _} <- f, not MapSet.member?(hidden, v), do: elem(points, v)
-    worn = Enum.flat_map(clothes, &Tuple.to_list(fit_positions(&1, points)))
-    (body ++ worn) |> Enum.map(&elem(&1, 1)) |> Enum.min() |> Kernel.*(0.1)
+    hidden = hidden(clothes)
+    low = fn v, low -> if MapSet.member?(hidden, v), do: low, else: min(low, elem(elem(points, v), 1)) end
+    # (A number is less than an atom: the first height is the lowest one.)
+    body = Mesh.reduce(base, "body", :none, low)
+    0.1 * Enum.reduce(clothes, body, fn c, low -> c |> places(points) |> Enum.reduce(low, &min(elem(&1, 1), &2)) end)
   end
+
+  # The points of the body that the clothes hide.
+  defp hidden(clothes), do: clothes |> Enum.map(&Fit.hidden(&1.fit)) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
 
   # --- Weights -----------------------------------------------------------------
 
-  # The 4 largest weights of each point of the base mesh: a map of a point
-  # to `[{bone index, weight}]`, the sum 1.
-  defp vertex_weights(bone_names) do
-    index = bone_names |> Enum.with_index() |> Map.new()
-
-    Data.weights()
-    |> Enum.flat_map(fn {bone, list} -> for [v, w] <- list, Map.has_key?(index, bone), do: {v, {index[bone], w}} end)
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Map.new(fn {v, ws} -> {v, top4(ws)} end)
-  end
-
-  @doc """
-  The 4 largest weights of a list of `{bone, weight}`, with the sum 1.
-  The weights of a blend can be less than zero: they go. A point with no
-  weight follows the root bone.
-  """
-  def top4(ws) do
-    ws = ws |> Enum.filter(&(elem(&1, 1) > 1.0e-4)) |> Enum.sort_by(fn {b, w} -> {-w, b} end) |> Enum.take(4)
-    total = ws |> Enum.map(&elem(&1, 1)) |> Enum.sum()
-    if ws == [], do: [{0, 1.0}], else: for({b, w} <- ws, do: {b, w / total})
-  end
-
-  defp blend(weights, refs) do
-    refs
-    |> Enum.flat_map(fn {v, k} -> for {b, w} <- Map.get(weights, v, [{0, 1.0}]), do: {b, w * k} end)
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.map(fn {b, ws} -> {b, Enum.sum(ws)} end)
-    |> top4()
+  # The weights of each point of the base mesh for the bones of the skeleton (`World.People.Weights`).
+  defp skin_weights do
+    Data.cached(:skin_weights, fn -> Weights.new(Data.weights(), order_bones(Data.rig()), Mesh.size(Data.base())) end)
   end
 
   # --- The meshes --------------------------------------------------------------
 
   # The near level: the base mesh with no hidden faces, and the assets.
   defp near(base, points, weights, o, clothes) do
-    hidden = clothes |> Enum.map(& &1.fit.delete) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
+    hidden = hidden(clothes)
 
     faces =
-      for f <- Map.fetch!(base.groups, "body"), not Enum.any?(f, fn {v, _} -> MapSet.member?(hidden, v) end), do: f
+      for f <- Mesh.faces(base, "body"), not Enum.any?(f, fn {v, _} -> MapSet.member?(hidden, v) end), do: f
 
     # With one of speech and expressions, the teeth (with the gums) and
     # the tongue, fit to the helper meshes of the mouth of the base mesh,
@@ -925,7 +901,8 @@ defmodule World.People.Human do
 
     # The creases of the skin are darker and warmer (World.People.Skin).
     body =
-      mesh(:skin, faces, &elem(points, &1), &elem(base.uvs, &1), &Map.get(weights, &1, [{0, 1.0}]), o.ground, shapes)
+      mesh(:skin, faces, &elem(points, &1), &Mesh.uv(base, &1), &Weights.at(weights, &1), o.ground, shapes)
+      |> Detail.collect()
       |> Skin.creases()
 
     mouth =
@@ -943,11 +920,12 @@ defmodule World.People.Human do
         for(c <- clothes, do: {String.to_atom("clothes_" <> c.name), c, nil})
 
     # The body that the clothes fit to, one time for all of them (`cloth/1`).
-    dressed = if clothes == [], do: points, else: cloth(points)
+    # A collection after each step (World.Detail.collect/1).
+    body = Detail.collect(body)
+    dressed = if clothes == [], do: points, else: Detail.collect(cloth(points))
 
-    # A collection after each mesh (World.Detail.collect/1).
     prims =
-      [Detail.collect(body)] ++
+      [body] ++
         for(
           {role, a} <- mouth,
           do:
@@ -985,7 +963,7 @@ defmodule World.People.Human do
     name = if level == :far, do: "proxy741", else: if(o.gender >= 0.5, do: "male1591", else: "female1605")
     p = proxy_asset(name)
     {pts, wts} = fit_points(p, points, weights)
-    faces = p.mesh.groups |> Map.values() |> Enum.concat()
+    faces = Mesh.faces(p.mesh)
 
     # The form of the clothes: the moves of the body under the close parts of each item (`moves/4`), and
     # the loose parts (`loose/6`), with half as many triangles for each square meter as the body (smooth
@@ -996,7 +974,7 @@ defmodule World.People.Human do
 
     {moves, loose} =
       Enum.reduce(clothes, {%{}, []}, fn c, {moves, loose} ->
-        {q, part} = loose(c, positions(c, points), points, weights, o, density)
+        {q, part} = loose(c, c |> positions(points) |> Detail.collect(), points, weights, o, density)
         Detail.collect({moves(moves, c, q, points), if(part, do: loose ++ [part], else: loose)})
       end)
 
@@ -1019,7 +997,7 @@ defmodule World.People.Human do
     # a face, the one on the outer layer (a top over a bra); then the one
     # that covers the most.
     owner = fn face ->
-      body = Enum.flat_map(face, fn {v, _} -> elem(elem(p.fit.refs, v), 0) end)
+      body = Enum.flat_map(face, fn {v, _} -> elem(Fit.ref(p.fit, v), 0) end)
 
       covers
       |> Enum.map(fn {c, set} -> {c, Enum.count(body, &MapSet.member?(set, &1))} end)
@@ -1028,14 +1006,14 @@ defmodule World.People.Human do
       |> elem(0)
     end
 
-    uv = fn i -> if i, do: elem(p.mesh.uvs, i), else: {0.0, 0.0} end
+    uv = fn i -> if i, do: Mesh.uv(p.mesh, i), else: {0.0, 0.0} end
     role = fn c -> if c, do: String.to_atom("color_" <> c.name), else: :skin end
 
     # The faces of the body under the loose parts go.
     under = loose |> Enum.map(&elem(&1, 1)) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
 
     inside? = fn f ->
-      Enum.all?(f, fn {v, _} -> p.fit.refs |> elem(v) |> elem(0) |> Enum.all?(&MapSet.member?(under, &1)) end)
+      Enum.all?(f, fn {v, _} -> p.fit |> Fit.ref(v) |> elem(0) |> Enum.all?(&MapSet.member?(under, &1)) end)
     end
 
     loose = Enum.map(loose, &elem(&1, 0))
@@ -1062,7 +1040,7 @@ defmodule World.People.Human do
 
     eyes =
       if level == :far do
-        uv = fn i -> elem(low.mesh.uvs, i) end
+        uv = fn i -> Mesh.uv(low.mesh, i) end
         few(:eyes, low, 48, uv, &(not cornea?(low, &1)), points, weights, o.ground)
       else
         fitted(:eyes, low, points, weights, o.ground)
@@ -1134,7 +1112,7 @@ defmodule World.People.Human do
   defp moves(moves, c, q, points) do
     under = Data.body_points()
 
-    for {{vs, ws, _}, i} <- c.fit.refs |> Tuple.to_list() |> Enum.with_index(),
+    for {{vs, ws, _}, i} <- c.fit |> Fit.refs() |> Enum.with_index(),
         {b, _} = vs |> Enum.zip(ws) |> Enum.max_by(&elem(&1, 1)),
         b = Map.get(under, b, b),
         d = Vec.sub(elem(q, i), elem(points, b)),
@@ -1145,7 +1123,7 @@ defmodule World.People.Human do
   end
 
   defp worn_form(pts, p, moves) do
-    for {pt, {vs, ws, _}} <- Enum.zip(Tuple.to_list(pts), Tuple.to_list(p.fit.refs)) do
+    for {pt, {vs, ws, _}} <- Enum.zip(Tuple.to_list(pts), Fit.refs(p.fit)) do
       moved = for {v, w} <- Enum.zip(vs, ws), m = moves[v], m != nil, do: {m, w}
       total = moved |> Enum.map(&elem(&1, 1)) |> Enum.sum()
       if total > 0, do: Enum.reduce(moved, pt, fn {m, w}, acc -> Vec.add(acc, Vec.scale(m, w / total)) end), else: pt
@@ -1165,7 +1143,7 @@ defmodule World.People.Human do
 
     # (The place on the body of each point of the item, and how far the point is out of it.)
     body =
-      for {vs, ws, _} <- Tuple.to_list(c.fit.refs) do
+      for {vs, ws, _} <- Fit.refs(c.fit) do
         Enum.zip(vs, ws)
         |> Enum.map(fn {v, w} -> Vec.scale(elem(points, Map.get(under, v, v)), w) end)
         |> Enum.reduce(&Vec.add/2)
@@ -1173,13 +1151,16 @@ defmodule World.People.Human do
       |> List.to_tuple()
 
     dist = q |> Tuple.to_list() |> Enum.zip(Tuple.to_list(body)) |> Enum.map(fn {a, b} -> Vec.len(Vec.sub(a, b)) end)
-    dist = List.to_tuple(dist)
-    polys = for f <- c.mesh.groups |> Map.values() |> Enum.concat(), do: Enum.map(f, &elem(&1, 0))
+    dist = Detail.collect(List.to_tuple(dist))
+    polys = for f <- Mesh.faces(c.mesh), do: Enum.map(f, &elem(&1, 0))
     {parts, close} = Enum.split_with(polys, fn f -> Enum.all?(f, &(elem(dist, &1) >= @loose)) end)
-    q = cut(q, body, dist, parts, close)
+    # (Only the edges of the loose faces count here, and an item has few of them: 16,000 edges take 1 MB.)
+    rim = for f <- parts, e <- edges(f), into: MapSet.new(), do: e
+    q = Detail.collect(cut(q, body, dist, rim, close))
     # (An island of the loose faces with no free edge, a hem or a cuff, does not hang: a bump of the item, as a
     # patch at the front of a knee. It is a part of the color of the item on the body.)
-    edges = polys |> Enum.flat_map(&edges/1) |> Enum.frequencies()
+    edges =
+      for f <- polys, e <- edges(f), MapSet.member?(rim, e), reduce: %{}, do: (acc -> Map.update(acc, e, 1, &(&1 + 1)))
 
     parts =
       for island <- islands(parts),
@@ -1206,16 +1187,19 @@ defmodule World.People.Human do
 
     hem = for {{x, y}, 1} <- edges, v <- [x, y], into: MapSet.new(), do: v
     pins = for i <- 0..(length(used) - 1), do: if(MapSet.member?(hem, i), do: 10.0, else: 0.0)
-    %{faces: faces, ids: ids} = World.Simplify.collapse(Tuple.to_list(at), faces, budget, pins: pins)
+
+    %{faces: faces, ids: ids} =
+      Detail.collect(World.Simplify.collapse(Tuple.to_list(at), faces, budget, pins: pins))
+
     back = used |> List.to_tuple()
     ids = List.to_tuple(ids)
     faces = for {vs, _} <- faces, do: Enum.map(vs, &{elem(back, elem(ids, &1)), nil})
 
     role = String.to_atom("color_" <> c.name)
     # (The weights of the points that stay only.)
-    wts = Map.new(Tuple.to_list(ids), &{elem(back, &1), blend(weights, ref_pairs(c, elem(back, &1)))})
+    wts = Map.new(Tuple.to_list(ids), &{elem(back, &1), Weights.blend(weights, ref_pairs(c, elem(back, &1)))})
     prim = mesh(role, faces, &elem(q, &1), nil, &Map.fetch!(wts, &1), o.ground, [], item_colors(c, o))
-    {prim, for(v <- used, {vs, _, _} = elem(c.fit.refs, v), b <- vs, into: MapSet.new(), do: Map.get(under, b, b))}
+    {prim, for(v <- used, {vs, _, _} = Fit.ref(c.fit, v), b <- vs, into: MapSet.new(), do: Map.get(under, b, b))}
   end
 
   # A loose part starts at the surface of its item on the body: each point of an edge of a loose part where the
@@ -1223,21 +1207,24 @@ defmodule World.People.Human do
   # distance out of the body of its close neighbors (`@tuck`: the body under them, a low-poly mesh, is a little in
   # from them, and the edge goes under its surface). So a patch at the front of a knee and the top of a ring at an ankle
   # (the wide hem of pants) join the color of the item on the body, and no piece floats apart from it with a gap.
-  defp cut(q, body, dist, parts, close) do
-    shared = close |> Enum.flat_map(&edges/1) |> MapSet.new()
-    cut = for f <- parts, {a, b} <- edges(f), MapSet.member?(shared, {a, b}), v <- [a, b], into: MapSet.new(), do: v
+  # `rim`: the edges of the loose faces.
+  defp cut(q, body, dist, rim, close) do
+    cut = for f <- close, {a, b} = e <- edges(f), MapSet.member?(rim, e), v <- [a, b], into: MapSet.new(), do: v
 
     near =
-      for f <- close, {a, b} <- edges(f), reduce: %{} do
-        acc -> acc |> Map.update(a, [b], &[b | &1]) |> Map.update(b, [a], &[a | &1])
+      for f <- close, {a, b} <- edges(f), {v, u} <- [{a, b}, {b, a}], MapSet.member?(cut, v), reduce: %{} do
+        acc -> Map.update(acc, v, [u], &[u | &1])
       end
 
-    Enum.reduce(cut, q, fn v, q ->
-      ins = for u <- Map.get(near, v, []), elem(dist, u) < @loose, do: elem(dist, u)
-      s = @tuck * if(ins == [], do: @loose, else: Enum.sum(ins) / length(ins))
-      d = Vec.sub(elem(q, v), elem(body, v))
-      put_elem(q, v, Vec.add(elem(body, v), Vec.scale(d, s / elem(dist, v))))
-    end)
+    moved =
+      Map.new(cut, fn v ->
+        ins = for u <- Map.fetch!(near, v), elem(dist, u) < @loose, do: elem(dist, u)
+        s = @tuck * if(ins == [], do: @loose, else: Enum.sum(ins) / length(ins))
+        d = Vec.sub(elem(q, v), elem(body, v))
+        {v, Vec.add(elem(body, v), Vec.scale(d, s / elem(dist, v)))}
+      end)
+
+    put_all(q, moved)
   end
 
   # The edges of a face (a list of points), each as `{low, high}`.
@@ -1259,7 +1246,7 @@ defmodule World.People.Human do
   end
 
   defp ref_pairs(c, v) do
-    {vs, ws, _} = elem(c.fit.refs, v)
+    {vs, ws, _} = Fit.ref(c.fit, v)
     Enum.zip(vs, ws)
   end
 
@@ -1273,8 +1260,8 @@ defmodule World.People.Human do
   # The colors of the points of the loose part of an item: its print, or the swatch of its texture at its
   # UVs (in the color of the order, as `point_colors/4`: `dye/2`), or nil (the color of its material).
   defp item_colors(%{print: %{} = print} = c, _o) do
-    base = Data.base().points
-    fn v -> List.to_tuple(World.Sewing.print(print, at_rest(elem(c.fit.refs, v), base))) end
+    base = Data.base()
+    fn v -> List.to_tuple(World.Sewing.print(print, at_rest(Fit.ref(c.fit, v), base))) end
   end
 
   defp item_colors(c, o) do
@@ -1283,15 +1270,9 @@ defmodule World.People.Human do
         nil
 
       sw ->
-        uv =
-          for f <- c.mesh.groups |> Map.values() |> Enum.concat(),
-              {v, t} <- f,
-              t,
-              into: %{},
-              do: {v, elem(c.mesh.uvs, t)}
-
+        uv = for f <- Mesh.faces(c.mesh), {v, t} <- f, t, into: %{}, do: {v, t}
         dye = dye(c, o)
-        &dye.(if(uv = Map.get(uv, &1), do: sample(sw, uv), else: List.to_tuple(c.color)))
+        &dye.(if(t = Map.get(uv, &1), do: sample(sw, Mesh.uv(c.mesh, t)), else: List.to_tuple(c.color)))
     end
   end
 
@@ -1332,7 +1313,7 @@ defmodule World.People.Human do
   defp light(c) do
     Data.cached({:light, c.name}, fn ->
       sw = swatch(c)
-      lights = c.mesh.uvs |> Tuple.to_list() |> Enum.map(&luminance(sample(sw, &1))) |> Enum.sort()
+      lights = c.mesh |> Mesh.uvs() |> Enum.map(&luminance(sample(sw, &1))) |> Enum.sort()
       max(Enum.at(lights, div(length(lights), 2)), 1.0e-4)
     end)
   end
@@ -1378,19 +1359,23 @@ defmodule World.People.Human do
       if abs(from - c) < 1.0e-9, do: q, else: c + (q - c) * (to - c) / (from - c)
     end
 
-    Enum.reduce(used, pts, fn v, acc ->
-      p = elem(pts, v)
-      put_elem(acc, v, {axis.(p, 0), axis.(p, 1), axis.(p, 2)})
-    end)
+    put_all(
+      pts,
+      Map.new(used, fn v ->
+        p = elem(pts, v)
+        {v, {axis.(p, 0), axis.(p, 1), axis.(p, 2)}}
+      end)
+    )
   end
 
   defp few_faces(a, most, keep) do
-    faces = a.mesh.groups |> Map.values() |> Enum.concat() |> Enum.filter(keep)
+    faces = Mesh.faces(a.mesh) |> Enum.filter(keep)
     tris = for [a, b | rest] <- faces, t <- fan(a, [b | rest]), do: t
     uvs = for t <- tris, {v, uv} <- t, into: %{}, do: {v, uv}
+    points = a.mesh |> Mesh.points() |> List.to_tuple()
 
     [0.05, 0.08, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.2, 1.5, 2.0]
-    |> Stream.map(&clustered(a.mesh.points, tris, uvs, &1))
+    |> Stream.map(&clustered(points, tris, uvs, &1))
     |> Enum.find(&(length(&1) <= most))
   end
 
@@ -1454,7 +1439,7 @@ defmodule World.People.Human do
   # The point behind has the mean weights and the mean moves (`shapes`, of
   # the points of the body) of its edge.
   defp holes(p, pts, wts, shapes, ground) do
-    faces = p.mesh.groups |> Map.values() |> Enum.concat() |> Enum.map(fn f -> Enum.map(f, &elem(&1, 0)) end)
+    faces = Mesh.faces(p.mesh) |> Enum.map(fn f -> Enum.map(f, &elem(&1, 0)) end)
     edges = for f <- faces, [a, b] <- Enum.chunk_every(f ++ [hd(f)], 2, 1, :discard), do: {a, b}
     set = MapSet.new(edges)
     open = edges |> Enum.reject(fn {a, b} -> MapSet.member?(set, {b, a}) end) |> Enum.sort()
@@ -1491,7 +1476,7 @@ defmodule World.People.Human do
           |> Enum.flat_map(&elem(wts, &1))
           |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
           |> Enum.map(fn {b, ws} -> {b, Enum.sum(ws)} end)
-          |> top4()
+          |> Weights.top4()
     end
 
     moves =
@@ -1520,8 +1505,7 @@ defmodule World.People.Human do
     head = Enum.find_index(bones, &(&1.name == "head"))
     at = fn p -> Vec.sub(to_world(p), {0.0, 0.0, o.ground}) end
 
-    skull =
-      for {v, ws} <- weights, Enum.any?(ws, fn {b, w} -> b == head and w >= 0.5 end), do: at.(elem(points, v))
+    skull = for v <- Weights.on(weights, head), do: at.(elem(points, v))
 
     {{x0, y0, z0}, {x1, y1, z1}} = Vec.bounds(skull)
     brow = z0 + 0.62 * (z1 - z0)
@@ -1531,7 +1515,7 @@ defmodule World.People.Human do
       if o.hair,
         do:
           for(
-            p <- Tuple.to_list(fit_positions(Data.asset("hair", o.hair), points)),
+            p <- places(Data.asset("hair", o.hair), points),
             q = at.(p),
             elem(q, 2) > brow,
             do: q
@@ -1582,7 +1566,7 @@ defmodule World.People.Human do
 
   # The points of the body next to each point (in the faces of the body).
   defp neighbors(base) do
-    for f <- Map.fetch!(base.groups, "body"), {a, _} <- f, {b, _} <- f, a != b, reduce: %{} do
+    for f <- Mesh.faces(base, "body"), {a, _} <- f, {b, _} <- f, a != b, reduce: %{} do
       acc -> Map.update(acc, a, [b], &[b | &1])
     end
   end
@@ -1596,8 +1580,8 @@ defmodule World.People.Human do
 
   # (An item with a print: the print at the place on the base mesh of each point.)
   defp point_colors(%{print: %{} = print}, proxy, _o, _ring) do
-    base = Data.base().points
-    fn v -> List.to_tuple(World.Sewing.print(print, at_rest(elem(proxy.fit.refs, v), base))) end
+    base = Data.base()
+    fn v -> List.to_tuple(World.Sewing.print(print, at_rest(Fit.ref(proxy.fit, v), base))) end
   end
 
   defp point_colors(c, proxy, o, ring) do
@@ -1611,11 +1595,11 @@ defmodule World.People.Human do
         dye = dye(c, o)
 
         fn v ->
-          {body, _, _} = elem(proxy.fit.refs, v)
+          {body, _, _} = Fit.ref(proxy.fit, v)
 
           case near_items(body, over, ring, 3) do
             [] -> mean
-            uvs -> uvs |> Enum.map(&sample(sw, &1)) |> Vec.mean()
+            uvs -> uvs |> Enum.map(&sample(sw, Mesh.uv(c.mesh, &1))) |> Vec.mean()
           end
           |> dye.()
         end
@@ -1624,10 +1608,10 @@ defmodule World.People.Human do
 
   # The place on the base mesh at rest of a line of a fit (its points of the body by their weights).
   defp at_rest({vs, ws, _}, base),
-    do: Enum.zip(vs, ws) |> Enum.map(fn {b, w} -> Vec.scale(elem(base, b), w) end) |> Enum.reduce(&Vec.add/2)
+    do: Enum.zip(vs, ws) |> Enum.map(fn {b, w} -> Vec.scale(Mesh.point(base, b), w) end) |> Enum.reduce(&Vec.add/2)
 
-  # The UVs of the points of an item over some body points, else over their neighbors (at most `steps`
-  # rings out).
+  # The indices of the UVs of the points of an item over some body points, else over their neighbors (at
+  # most `steps` rings out).
   defp near_items(body, over, ring, steps) do
     case Enum.flat_map(body, &Map.get(over, &1, [])) do
       [] when steps > 0 ->
@@ -1638,18 +1622,18 @@ defmodule World.People.Human do
     end
   end
 
-  # For each point of the body, the UVs of the points of an item over it (the first point of the fit of
-  # each point of the item; a point of a helper is the point of the body under it).
+  # For each point of the body, the indices of the UVs of the points of an item over it (the first point of
+  # the fit of each point of the item; a point of a helper is the point of the body under it).
   defp items_over(c) do
     Data.cached({:items_over, c.name}, fn ->
       under = Data.body_points()
 
       uv =
-        for f <- c.mesh.groups |> Map.values() |> Enum.concat(), {v, t} <- f, t != nil, reduce: %{} do
-          acc -> Map.put_new(acc, v, elem(c.mesh.uvs, t))
+        for f <- Mesh.faces(c.mesh), {v, t} <- f, t != nil, reduce: %{} do
+          acc -> Map.put_new(acc, v, t)
         end
 
-      for {{[b | _], _, _}, v} <- c.fit.refs |> Tuple.to_list() |> Enum.with_index(),
+      for {[b | _], v} <- c.fit |> Fit.points() |> Enum.with_index(),
           at = uv[v],
           at != nil,
           reduce: %{} do
@@ -1682,9 +1666,11 @@ defmodule World.People.Human do
 
   defp refine(p) do
     breasts = MapSet.new(Data.breast_points())
-    on? = fn {v, _} -> p.fit.refs |> elem(v) |> elem(0) |> Enum.all?(&MapSet.member?(breasts, &1)) end
-    faces = p.mesh.groups |> Map.values() |> Enum.concat()
+    on? = fn {v, _} -> p.fit |> Fit.ref(v) |> elem(0) |> Enum.all?(&MapSet.member?(breasts, &1)) end
+    faces = Mesh.faces(p.mesh)
     cut = faces |> Enum.filter(&Enum.all?(&1, on?)) |> MapSet.new()
+
+    base = base_points()
 
     # A new point: its place on the base mesh (the points of the file of
     # the proxy are not in the axes of the base mesh: their fit is), its
@@ -1692,26 +1678,25 @@ defmodule World.People.Human do
     start = %{
       points:
         p
-        |> fit_positions(Data.base().points)
-        |> Tuple.to_list()
+        |> places(base)
         |> Enum.with_index()
         |> Map.new(fn {q, i} -> {i, q} end),
-      offsets: p.fit.refs |> Tuple.to_list() |> Enum.with_index() |> Map.new(fn {{_, _, d}, i} -> {i, d} end),
-      uvs: p.mesh.uvs |> Tuple.to_list() |> Enum.with_index() |> Map.new(fn {t, i} -> {i, t} end),
+      offsets: p.fit |> Fit.refs() |> Enum.with_index() |> Map.new(fn {{_, _, d}, i} -> {i, d} end),
+      uvs: p.mesh |> Mesh.uvs() |> Enum.with_index() |> Map.new(fn {t, i} -> {i, t} end),
       mids: %{},
       faces: MapSet.to_list(cut)
     }
 
     halved = Enum.reduce(1..2, start, fn _, acc -> quarter(acc) end)
-    n0 = tuple_size(p.mesh.points)
+    n0 = Mesh.size(p.mesh)
     # (The faces round each point of the body: made here and not kept, since the refined proxy is kept.)
     around =
-      for f <- Map.fetch!(Data.base().groups, "body"), vs = Enum.map(f, &elem(&1, 0)), v <- vs, reduce: %{} do
+      for f <- Mesh.faces(Data.base(), "body"), vs = Enum.map(f, &elem(&1, 0)), v <- vs, reduce: %{} do
         acc -> Map.update(acc, v, [vs], &[vs | &1])
       end
 
     new_refs =
-      for i <- n0..(map_size(halved.points) - 1)//1, do: on_body(halved.points[i], halved.offsets[i], around)
+      for i <- n0..(map_size(halved.points) - 1)//1, do: on_body(halved.points[i], halved.offsets[i], base, around)
 
     # The faces around: the new points of their edges, in their order.
     split = fn split, {a, ta}, {b, tb} ->
@@ -1730,25 +1715,16 @@ defmodule World.People.Human do
         else: [Enum.flat_map(Enum.zip(f, tl(f) ++ [hd(f)]), fn {x, y} -> [x | split.(split, x, y)] end)]
     end
 
-    groups =
-      Map.new(p.mesh.groups, fn {g, fs} ->
-        {g, Enum.flat_map(fs, fn f -> if MapSet.member?(cut, f), do: [], else: widen.(f) end)}
-      end)
-
-    groups = Map.update(groups, Enum.min(Map.keys(groups)), halved.faces, &(&1 ++ halved.faces))
+    # (A mesh of MakeHuman has one group.)
+    [name] = Map.keys(p.mesh.groups)
+    around_cut = Enum.flat_map(faces, fn f -> if MapSet.member?(cut, f), do: [], else: widen.(f) end)
+    news = for i <- n0..(map_size(halved.points) - 1)//1, do: halved.points[i]
+    uvs = for i <- 0..(map_size(halved.uvs) - 1), do: halved.uvs[i]
 
     %{
       p
-      | mesh: %{
-          p.mesh
-          | points:
-              List.to_tuple(
-                Tuple.to_list(p.mesh.points) ++ for(i <- n0..(map_size(halved.points) - 1)//1, do: halved.points[i])
-              ),
-            uvs: List.to_tuple(for(i <- 0..(map_size(halved.uvs) - 1), do: halved.uvs[i])),
-            groups: groups
-        },
-        fit: %{p.fit | refs: List.to_tuple(Tuple.to_list(p.fit.refs) ++ new_refs)}
+      | mesh: Mesh.new(Mesh.points(p.mesh) ++ news, uvs, %{name => around_cut ++ halved.faces}),
+        fit: %{p.fit | refs: p.fit.refs <> for(r <- new_refs, into: "", do: Fit.pack(r))}
     }
   end
 
@@ -1815,10 +1791,8 @@ defmodule World.People.Human do
   # The place on the surface of the body nearest to a point of the base
   # mesh: of the triangles of the faces around the nearest point of the
   # body, the nearest one, and the weights of its three corners there.
-  # `around`: the faces round each point of the body.
-  defp on_body(q, offset, around) do
-    %{points: base} = Data.base()
-
+  # `base`: the points of the base mesh; `around`: the faces round each point of the body.
+  defp on_body(q, offset, base, around) do
     v = Enum.min_by(0..13379, &Vec.len(Vec.sub(elem(base, &1), q)))
 
     {_, vs, ws} =
@@ -1858,12 +1832,7 @@ defmodule World.People.Human do
   defp cover(%{fit: fit}) do
     under = Data.body_points()
 
-    fit.refs
-    |> Tuple.to_list()
-    |> Enum.flat_map(&elem(&1, 0))
-    |> Enum.map(&Map.get(under, &1, &1))
-    |> MapSet.new()
-    |> MapSet.union(fit.delete)
+    for vs <- Fit.points(fit), v <- vs, into: Fit.hidden(fit), do: Map.get(under, v, v)
   end
 
   # The morph targets of a person: with speech, the moves of the visemes,
@@ -1955,7 +1924,7 @@ defmodule World.People.Human do
     for {n, move} <- shapes do
       {n,
        fn i ->
-         {vs, ws, _} = elem(a.fit.refs, i)
+         {vs, ws, _} = Fit.ref(a.fit, i)
          Enum.zip(vs, ws) |> Enum.map(fn {v, w} -> Vec.scale(move.(v), w) end) |> Enum.reduce(&Vec.add/2)
        end}
     end
@@ -1967,7 +1936,7 @@ defmodule World.People.Human do
   defp cornea?(a, face),
     do:
       Enum.all?(face, fn {_, t} ->
-        {u, v} = elem(a.mesh.uvs, t)
+        {u, v} = Mesh.uv(a.mesh, t)
         u > 0.85 and v < 0.15
       end)
 
@@ -1986,8 +1955,8 @@ defmodule World.People.Human do
   # the moves of the points of the asset.
   defp fitted(role, a, points, weights, ground, shapes \\ [], color \\ nil) do
     {pts, wts} = fit_points(a, points, weights)
-    faces = a.mesh.groups |> Map.values() |> Enum.concat() |> Enum.reject(&(role == :eyes and cornea?(a, &1)))
-    uv = fn i -> if i, do: elem(a.mesh.uvs, i), else: {0.0, 0.0} end
+    faces = Mesh.faces(a.mesh) |> Enum.reject(&(role == :eyes and cornea?(a, &1)))
+    uv = fn i -> if i, do: Mesh.uv(a.mesh, i), else: {0.0, 0.0} end
     shapes = with {:own, own} <- shapes, do: own, else: (base -> fit_shapes(a, base))
     mesh(role, faces, &elem(pts, &1), uv, &elem(wts, &1), ground, shapes, color)
   end
@@ -2023,7 +1992,7 @@ defmodule World.People.Human do
   # mouth 2 to 4 mm of them show.
   defp mouth_shapes(role, a, mouth, points, shapes) do
     teeth = Keyword.fetch!(mouth, :teeth)
-    ys = for p <- Tuple.to_list(fit_positions(teeth, points)), do: elem(p, 1)
+    ys = for p <- places(teeth, points), do: elem(p, 1)
     middle = (Enum.min(ys) + Enum.max(ys)) / 2
     lower = for {y, i} <- Enum.with_index(ys), y < middle, do: i
     upper = ys |> Enum.map(&(&1 >= middle)) |> List.to_tuple()
@@ -2042,7 +2011,7 @@ defmodule World.People.Human do
         {:own, own}
 
       :tongue ->
-        tip = a |> fit_positions(points) |> Tuple.to_list() |> Enum.map(&elem(&1, 2))
+        tip = a |> places(points) |> Enum.map(&elem(&1, 2))
         {back, front} = Enum.min_max(tip)
         tip = List.to_tuple(for z <- tip, do: 1.0 + 0.4 * (z - back) / (front - back))
 
@@ -2057,8 +2026,8 @@ defmodule World.People.Human do
   end
 
   defp fit_points(%{fit: fit} = a, points, weights) do
-    weights = for {vs, ws, _} <- Tuple.to_list(fit.refs), do: blend(weights, Enum.zip(vs, ws))
-    {positions(a, points), List.to_tuple(weights)}
+    weights = for {vs, ws, _} <- Fit.refs(fit), do: Weights.blend(weights, Enum.zip(vs, ws))
+    Detail.collect({positions(a, points), List.to_tuple(weights)})
   end
 
   defp positions(a, points), do: a |> fit_positions(points) |> drape(a, points)
@@ -2075,7 +2044,7 @@ defmodule World.People.Human do
 
   defp drape(q, %{drape: %{points: ps, steps: steps}} = a, points) do
     ring = mesh_ring(a)
-    body = fn i -> elem(points, a.fit.refs |> elem(i) |> elem(0) |> hd()) end
+    body = fn i -> elem(points, a.fit |> Fit.ref(i) |> elem(0) |> hd()) end
 
     least =
       Map.new(ps, fn i ->
@@ -2094,7 +2063,7 @@ defmodule World.People.Human do
         end)
       end)
 
-    Enum.reduce(moved, q, fn {i, p}, acc -> put_elem(acc, i, p) end)
+    put_all(q, moved)
   end
 
   # The neighbors of each point of the mesh of an asset.
@@ -2103,9 +2072,8 @@ defmodule World.People.Human do
   defp mesh_ring(a), do: Data.cached({:mesh_ring, a.name}, fn -> ring_of(a) end)
 
   defp ring_of(a) do
-    a.mesh.groups
-    |> Map.values()
-    |> Enum.concat()
+    a.mesh
+    |> Mesh.faces()
     |> Enum.reduce(%{}, fn f, acc ->
       vs = Enum.map(f, &elem(&1, 0))
       Enum.reduce(vs, acc, fn v, acc -> Map.update(acc, v, vs -- [v], &Enum.uniq(&1 ++ (vs -- [v]))) end)
@@ -2115,7 +2083,9 @@ defmodule World.People.Human do
   # The points of an asset on the body (MakeHuman, "mhclo"): the sum of
   # three points of the body with their weights, and an offset in the
   # scale of the body.
-  defp fit_positions(%{fit: fit}, points) do
+  defp fit_positions(a, points), do: a |> places(points) |> List.to_tuple()
+
+  defp places(%{fit: fit}, points) do
     # A scale is the distance of two points of the body over their
     # distance in the base mesh; with no scale, 1.
     scale = fn axis, k ->
@@ -2124,13 +2094,10 @@ defmodule World.People.Human do
 
     s = {scale.("x_scale", 0), scale.("y_scale", 1), scale.("z_scale", 2)}
 
-    fit.refs
-    |> Tuple.to_list()
-    |> Enum.map(fn {vs, ws, {dx, dy, dz}} ->
+    for {vs, ws, {dx, dy, dz}} <- Fit.refs(fit) do
       p = Enum.zip(vs, ws) |> Enum.map(fn {v, w} -> Vec.scale(elem(points, v), w) end) |> Enum.reduce(&Vec.add/2)
       Vec.add(p, {dx * elem(s, 0), dy * elem(s, 1), dz * elem(s, 2)})
-    end)
-    |> List.to_tuple()
+    end
   end
 
   # A primitive from faces of `{point, uv}`: one vertex for each pair, the
@@ -2141,14 +2108,14 @@ defmodule World.People.Human do
     tris = Enum.flat_map(faces, fn [a, b, c | rest] -> fan(a, [b, c | rest]) end)
     p = fn v -> Vec.sub(to_world(pos.(v)), {0.0, 0.0, ground}) end
 
+    # (A sum for each point, with no list of the normals of all the corners.)
     normals =
-      tris
-      |> Enum.flat_map(fn [{a, _}, {b, _}, {c, _}] ->
-        n = Vec.cross(Vec.sub(p.(b), p.(a)), Vec.sub(p.(c), p.(a)))
-        [{a, n}, {b, n}, {c, n}]
-      end)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Map.new(fn {v, ns} -> {v, Vec.norm(Enum.reduce(ns, &Vec.add/2))} end)
+      for [{a, _}, {b, _}, {c, _}] <- tris, reduce: %{} do
+        acc ->
+          n = Vec.cross(Vec.sub(p.(b), p.(a)), Vec.sub(p.(c), p.(a)))
+          Enum.reduce([a, b, c], acc, fn v, acc -> Map.update(acc, v, n, &Vec.add(n, &1)) end)
+      end
+      |> Map.new(fn {v, n} -> {v, Vec.norm(n)} end)
 
     {indices, {_, verts}} =
       tris
@@ -2251,10 +2218,10 @@ defmodule World.People.Human do
   # rest of each point (`World.Sewing.print/2`), over the mean color of the texture of the item, so the
   # texture times the color is the color of the print. The material of the item is then white.
   defp printed(%{print: %{} = print} = a) do
-    base = Data.base().points
+    base = Data.base()
 
     fn v ->
-      World.Sewing.print(print, at_rest(elem(a.fit.refs, v), base))
+      World.Sewing.print(print, at_rest(Fit.ref(a.fit, v), base))
       |> Enum.zip_with(a.color, &min(255, round(&1 * 255 / max(&2, 1))))
       |> List.to_tuple()
     end
@@ -2319,9 +2286,7 @@ defmodule World.People.Human do
     index = bones |> Enum.with_index() |> Map.new(fn {b, i} -> {b.name, i} end)
     at = fn v -> Vec.sub(to_world(elem(points, v)), {0.0, 0.0, ground}) end
     # The points of the skin that follow a bone (half or more).
-    skin = fn bone ->
-      for {v, ws} <- weights, Enum.any?(ws, fn {b, w} -> b == index[bone] and w >= 0.5 end), do: at.(v)
-    end
+    skin = fn bone -> for v <- Weights.on(weights, index[bone]), do: at.(v) end
 
     {{x0, y0, _}, {x1, y1, top}} = Vec.bounds(skin.("head"))
     back = skin.("spine_03")
@@ -2499,14 +2464,14 @@ defmodule World.People.Human do
 
     o = o |> Map.put(:colors, %{}) |> Map.put(:rest, Face.rest(o.face)) |> Map.put(:ground, 0.0)
     base = Data.base()
-    raw = rest_face(base.points, o)
+    raw = rest_face(base_points(), o)
     points = cloth(raw)
     groups = kit_groups(g)
     names = Enum.map(groups, &hd/1)
     # The smooth of the breasts is linear: each target goes through it.
     shaped = Map.new(names, fn t -> {t, cloth(add_target(raw, t))} end)
     bones = skeleton(points, 0.0)
-    weights = Detail.collect(vertex_weights(Enum.map(bones, & &1.name)))
+    weights = skin_weights()
     heads = fn bs -> List.to_tuple(Enum.map(bs, & &1.head)) end
     h0 = heads.(bones)
 
@@ -2590,22 +2555,22 @@ defmodule World.People.Human do
     p = proxy_asset(name)
     {pts, wts} = fit_points(p, k.points, k.weights)
     shapes = kit_shapes(p, wts, k) ++ fit_shapes(p, shapes(o))
-    faces = p.mesh.groups |> Map.values() |> Enum.concat()
-    uv = fn i -> if i, do: elem(p.mesh.uvs, i), else: {0.0, 0.0} end
+    faces = Mesh.faces(p.mesh)
+    uv = fn i -> if i, do: Mesh.uv(p.mesh, i), else: {0.0, 0.0} end
     skin = mesh(:skin, faces, &elem(pts, &1), uv, &elem(wts, &1), 0.0, shapes)
 
     {eyes_pts, eyes_wts} = fit_points(Data.asset!("eyes", "low-poly"), k.points, k.weights)
     eyes = Data.asset!("eyes", "low-poly")
-    eyes_faces = eyes.mesh.groups |> Map.values() |> Enum.concat() |> Enum.reject(&cornea?(eyes, &1))
-    eyes_uv = fn i -> if i, do: elem(eyes.mesh.uvs, i), else: {0.0, 0.0} end
+    eyes_faces = Mesh.faces(eyes.mesh) |> Enum.reject(&cornea?(eyes, &1))
+    eyes_uv = fn i -> if i, do: Mesh.uv(eyes.mesh, i), else: {0.0, 0.0} end
 
     eyes_prim =
       mesh(:eyes, eyes_faces, &elem(eyes_pts, &1), eyes_uv, &elem(eyes_wts, &1), 0.0, kit_shapes(eyes, eyes_wts, k))
 
     brows = Data.asset("eyebrows", o.eyebrows)
     {brow_pts, brow_wts} = fit_points(brows, k.points, k.weights)
-    brow_faces = brows.mesh.groups |> Map.values() |> Enum.concat()
-    brow_uv = fn i -> if i, do: elem(brows.mesh.uvs, i), else: {0.0, 0.0} end
+    brow_faces = Mesh.faces(brows.mesh)
+    brow_uv = fn i -> if i, do: Mesh.uv(brows.mesh, i), else: {0.0, 0.0} end
     brow_shapes = kit_shapes(brows, brow_wts, k) ++ fit_shapes(brows, shapes(o))
     brow_prim = mesh(:eyebrows, brow_faces, &elem(brow_pts, &1), brow_uv, &elem(brow_wts, &1), 0.0, brow_shapes)
 
@@ -2624,8 +2589,8 @@ defmodule World.People.Human do
   defp kit_hair(o, k) do
     a = Data.asset("hair", o.hair)
     {pts, wts} = fit_points(a, k.points, k.weights)
-    faces = a.mesh.groups |> Map.values() |> Enum.concat()
-    uv = fn i -> if i, do: elem(a.mesh.uvs, i), else: {0.0, 0.0} end
+    faces = Mesh.faces(a.mesh)
+    uv = fn i -> if i, do: Mesh.uv(a.mesh, i), else: {0.0, 0.0} end
     prim = mesh(:hair, faces, &elem(pts, &1), uv, &elem(wts, &1), 0.0, kit_shapes(a, wts, k))
     {[prim], %{hair: tint(textured(a.texture, true), a, o)}, %{"targets" => k.groups}}
   end
@@ -2655,7 +2620,7 @@ defmodule World.People.Human do
           do: {name, ground.([Data.asset("clothes", name)])}
 
     ring = neighbors(base)
-    refs = Enum.map(faces, fn face -> Enum.flat_map(face, fn {v, _} -> elem(elem(p.fit.refs, v), 0) end) end)
+    refs = Enum.map(faces, fn face -> Enum.flat_map(face, fn {v, _} -> elem(Fit.ref(p.fit, v), 0) end) end)
     counts = Enum.map(faces, &(length(&1) - 2))
     starts = Enum.scan([0 | counts], &+/2) |> Enum.drop(-1)
     rows = Enum.zip([refs, starts, counts])

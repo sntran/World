@@ -1,7 +1,7 @@
 defmodule World.People.ThinTest do
   use ExUnit.Case, async: true
 
-  alias World.People.{Data, Thin}
+  alias World.People.{Data, Fit, Mesh, Thin}
 
   doctest Thin
 
@@ -48,23 +48,23 @@ defmodule World.People.ThinTest do
 
     mesh = Data.parse_obj(thin)
     parsed = Data.parse_fit(thin_fit)
-    assert tuple_size(parsed.refs) == tuple_size(mesh.points)
+    assert Fit.size(parsed) == Mesh.size(mesh)
     # The lines before and after the fit stay: the scale and the points that the item hides.
     assert parsed.scales["x_scale"] == {5399, 11998, 1.4}
     assert parsed.delete == Data.parse_fit(fit).delete
 
     # Each point is a point of the grid at its place, and its line of the fit is the line of that point.
     before = Data.parse_obj(obj)
-    places = before.points |> Tuple.to_list() |> Enum.with_index() |> Map.new()
+    places = before |> Mesh.points() |> Enum.with_index() |> Map.new()
 
-    for {p, k} <- mesh.points |> Tuple.to_list() |> Enum.with_index() do
-      assert {_, _, {offset, _, _}} = elem(parsed.refs, k)
+    for {p, k} <- mesh |> Mesh.points() |> Enum.with_index() do
+      assert {_, _, {offset, _, _}} = Fit.ref(parsed, k)
       assert places[p] == round(offset)
     end
 
     # The faces of each part of the UV map keep the UVs of their part.
-    for f <- mesh.groups["grid"] do
-      us = Enum.map(f, fn {_, t} -> elem(elem(mesh.uvs, t), 0) end)
+    for f <- Mesh.faces(mesh, "grid") do
+      us = Enum.map(f, fn {_, t} -> elem(Mesh.uv(mesh, t), 0) end)
       assert Enum.all?(us, &(&1 <= 0.45)) or Enum.all?(us, &(&1 >= 0.55)), inspect(us)
     end
   end
@@ -77,8 +77,9 @@ defmodule World.People.ThinTest do
     fit = "verts 0\n" <> String.duplicate("1 2 3 0.2 0.3 0.5 0.0 0.0 0.0\n", 6) <> "delete_verts\n"
     {thin, thin_fit} = Thin.thin(flat, fit, 2)
     assert Thin.triangles(thin) == 2
-    assert %{groups: %{"default" => [_, _]}, points: points} = Data.parse_obj(thin)
-    assert tuple_size(Data.parse_fit(thin_fit).refs) == tuple_size(points)
+    mesh = Data.parse_obj(thin)
+    assert [_, _] = Mesh.faces(mesh, "default")
+    assert Fit.size(Data.parse_fit(thin_fit)) == Mesh.size(mesh)
   end
 
   # The rule of the data: a person in an item of many triangles stopped the builder at the edge

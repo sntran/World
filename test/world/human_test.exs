@@ -10,7 +10,7 @@ defmodule World.HumanTest do
   alias World.People.Human
 
   alias World.Scene
-  alias World.People.{Data, Pose}
+  alias World.People.{Data, Fit, Mesh, Pose, Weights}
   @limits %{near: 50_000, mid: 12_000, far: 5_000}
 
   # The size of each person: {width, depth, height} in meters, and the
@@ -1002,10 +1002,10 @@ defmodule World.HumanTest do
   end
 
   test "the 4 largest weights" do
-    assert Human.top4([{3, 0.1}, {1, 0.4}, {2, 0.2}, {5, 0.1}, {4, 0.2}, {6, -0.5}]) ==
+    assert Weights.top4([{3, 0.1}, {1, 0.4}, {2, 0.2}, {5, 0.1}, {4, 0.2}, {6, -0.5}]) ==
              [{1, 0.4 / 0.9}, {2, 0.2 / 0.9}, {4, 0.2 / 0.9}, {3, 0.1 / 0.9}]
 
-    assert Human.top4([{3, -0.2}, {4, 0.0}]) == [{0, 1.0}]
+    assert Weights.top4([{3, -0.2}, {4, 0.0}]) == [{0, 1.0}]
   end
 
   test "a person with no hair, a woman, a pose and an axis" do
@@ -1028,9 +1028,11 @@ defmodule World.HumanTest do
   describe "the data of MakeHuman" do
     test "an OBJ file" do
       obj = Data.parse_obj("# a\nv 0 0 0\nv 1 0 x\nvt 0 1\nusemtl m\ng a\nf 1/1 2/1 1/1\ng b\nf 1 2 1\n\n")
-      assert obj.points == {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}}
-      assert obj.uvs == {{0.0, 1.0}}
-      assert obj.groups == %{"a" => [[{0, 0}, {1, 0}, {0, 0}]], "b" => [[{0, nil}, {1, nil}, {0, nil}]]}
+      assert Mesh.points(obj) == [{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}]
+      assert Mesh.uvs(obj) == [{0.0, 1.0}]
+      assert Mesh.faces(obj, "a") == [[{0, 0}, {1, 0}, {0, 0}]]
+      assert Mesh.faces(obj, "b") == [[{0, nil}, {1, nil}, {0, nil}]]
+      assert map_size(obj.groups) == 2
     end
 
     test "a fit file" do
@@ -1050,11 +1052,11 @@ defmodule World.HumanTest do
 
       fit = Data.parse_fit(text)
       assert fit.scales == %{"x_scale" => {1, 2, 0.5}}
-      assert fit.refs == {{[1, 2, 3], [0.5, 0.25, 0.25], {0.1, 0.2, 0.3}}, {[7], [1.0], {0.0, 0.0, 0.0}}}
-      assert fit.delete == MapSet.new([10, 11, 12, 20, 30])
+      assert Fit.refs(fit) == [{[1, 2, 3], [0.5, 0.25, 0.25], {0.1, 0.2, 0.3}}, {[7], [1.0], {0.0, 0.0, 0.0}}]
+      assert Fit.hidden(fit) == MapSet.new([10, 11, 12, 20, 30])
 
       # The words after the references end them.
-      assert tuple_size(Data.parse_fit("verts 0\n7\nmaterial b\n8\n").refs) == 1
+      assert Fit.size(Data.parse_fit("verts 0\n7\nmaterial b\n8\n")) == 1
     end
 
     test "the targets and the assets" do

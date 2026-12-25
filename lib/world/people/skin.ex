@@ -57,15 +57,15 @@ defmodule World.People.Skin do
     weld = for v <- p.positions, do: Map.fetch!(one, key.(v))
     weld = List.to_tuple(weld)
 
+    # The neighbors of each point, each one time, in the order of the triangles.
     ring =
-      p.indices
-      |> Enum.chunk_every(3)
-      |> Enum.flat_map(fn tri ->
-        [a, b, c] = Enum.map(tri, &elem(weld, &1))
-        [{a, b}, {a, c}, {b, a}, {b, c}, {c, a}, {c, b}]
-      end)
-      |> Enum.uniq()
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      for tri <- Enum.chunk_every(p.indices, 3),
+          [a, b, c] = Enum.map(tri, &elem(weld, &1)),
+          {v, n} <- [{a, b}, {a, c}, {b, a}, {b, c}, {c, a}, {c, b}],
+          reduce: %{} do
+        acc -> Map.update(acc, v, [n], &if(n in &1, do: &1, else: [n | &1]))
+      end
+      |> Map.new(fn {v, ns} -> {v, Enum.reverse(ns)} end)
 
     concavity =
       Map.new(ring, fn {i, ns} ->
