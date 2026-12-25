@@ -47,13 +47,14 @@ defmodule World.GuardTest do
     assert [%{"path" => "", "message" => "needs more memory than the factory has (1 MB): " <> _}] = Guard.errors()
 
     # The check of an order (a pose: its model is built) and the build of a file get the error.
-    door = %{
+    # (The heap of this model is 5 times the limit: a small and fast model can end before the first look.)
+    scooter = %{
       "blueprint" => "catalog",
-      "options" => %{"name" => "door_prehung_36x80"},
-      "joints" => %{"slab_door_prehung_36x80" => 10}
+      "options" => %{"name" => "honda_vision_110"},
+      "joints" => %{"fork" => 10}
     }
 
-    assert {:error, [%{"message" => "needs more memory" <> _}]} = Orders.place(door, "o")
+    assert {:error, [%{"message" => "needs more memory" <> _}]} = Orders.place(scooter, "o")
 
     # The check of a model with no pose that the guard stops at far keeps the check of its data:
     # the order is good.
