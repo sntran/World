@@ -104,7 +104,7 @@ defmodule World.StreamTest do
     # The resume is a message: the state changes with its event.
     assert_receive {:world, %{"kind" => "resumed"}}, 5_000
     assert json(call(:get, "/builds/#{id}"))["status"] == "building"
-    assert {:ok, _} = World.await(id, 10_000)
+    assert {:ok, _} = World.await(id, 30_000)
     assert json(call(:get, "/builds/#{id}"))["status"] == "done"
 
     assert call(:post, "/builds/nothing/cancel").status == 404

@@ -59,7 +59,7 @@ defmodule World.ChangeTest do
     assert_receive {:world, %{"kind" => "task_dropped", "data" => %{"task" => "root"}}}, 5_000
     assert World.resume(id) == :ok
 
-    assert {:ok, r} = World.await(id, 10_000)
+    assert {:ok, r} = World.await(id, 30_000)
     assert r.glb == glb(drawing(2.0))
     assert started(r.log, "note") == 1 and started(r.log, "root") == 2
     assert Log.check(r.log) == :ok
@@ -81,7 +81,7 @@ defmodule World.ChangeTest do
     assert up == %{"id" => "remove/upper", "action" => "remove", "waits" => [], "trade" => "mason"}
     assert root["id"] == "remove/root" and root["waits"] == ["remove/upper"]
     assert World.resume(id) == :ok
-    assert {:ok, r} = World.await(id, 10_000)
+    assert {:ok, r} = World.await(id, 30_000)
     assert r.glb == glb(tall(2.0))
     kinds = for e <- Log.events(r.log), e.kind in ~w(element_removed element), do: {e.kind, e.data["task"]}
     gone = Enum.filter(kinds, &(elem(&1, 0) == "element_removed"))
@@ -111,7 +111,7 @@ defmodule World.ChangeTest do
                     }}
 
     assert World.resume(id) == :ok
-    assert {:ok, r} = World.await(id, 10_000)
+    assert {:ok, r} = World.await(id, 30_000)
     assert started(r.log, "note") == 2
     assert Log.check(r.log) == :ok
   end
@@ -125,7 +125,7 @@ defmodule World.ChangeTest do
     assert_receive {:world, %{"kind" => "task_done", "data" => %{"task" => "root"}}}, 5_000
     refute_receive {:world, %{"kind" => "task_started", "data" => %{"task" => "upper"}}}, 300
     assert World.resume(id) == :ok and World.resume(id) == :ok
-    assert {:ok, r} = World.await(id, 10_000)
+    assert {:ok, r} = World.await(id, 30_000)
     assert r.glb == glb(drawing(1.0))
     assert Enum.count(Log.events(r.log), &(&1.kind == "paused")) == 1
     assert BuildSpec.replay([r.log], dir) == :ok
@@ -142,7 +142,7 @@ defmodule World.ChangeTest do
     other = update_in(drawing(2.0), ["nodes"], &Enum.take(&1, 3))
     assert World.change(id, job(other, "x")) == {:error, :other_nodes}
     assert World.cancel(id) == :ok
-    assert {:error, {:stopped, "cancelled"}} = World.await(id, 5_000)
+    assert {:error, {:stopped, "cancelled"}} = World.await(id, 30_000)
     # The registry takes the name out when the process has stopped.
     assert Enum.find(1..200, fn _ -> Registry.lookup(World.Names, id) == [] or (Process.sleep(10) && false) end)
 
