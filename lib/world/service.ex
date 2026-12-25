@@ -886,7 +886,7 @@ defmodule World.Service do
 
   # The state of a construction: its last run in the log of the node.
   defp summary(id) do
-    events = for e <- World.Log.Server.history(0), e["order"] == id, do: e
+    events = for e <- World.Log.Server.past(0), e["order"] == id, do: e
 
     case Enum.split_while(Enum.reverse(events), &(&1["kind"] != "requested")) do
       {_, []} ->

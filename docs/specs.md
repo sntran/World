@@ -105,9 +105,11 @@ the checker must find `NoSteal` violated.
 
 The log publishes the events 1 to `N` in order, to the mailbox of each
 process that watches. A stream starts after the id `Start`
-(`Last-Event-ID`): it watches, reads the events of the past (the memory
-keeps `Keep` events; the store has the older ones), then sends each
-event of its mailbox with an id over the last id that it sent.
+(`Last-Event-ID`): it watches, reads the events of the past in parts
+(pages of the store with at most `Page` events, then the last `Keep`
+events from the memory; the log can publish more between two parts),
+then sends each event of its mailbox with an id over the last id that it
+sent.
 
 | Invariant or property | What it says |
 |---|---|
@@ -119,8 +121,10 @@ event of its mailbox with an id over the last id that it sent.
 The fault models: `MCStreamLate.cfg` reads the past before it watches
 (the checker finds a gap: an event published between the two),
 `MCStreamTwice.cfg` sends each event of its mailbox with no check of the
-id (an event comes two times), and `MCStreamMemory.cfg` has a memory of
-one event and no store (the older events are not there).
+id (an event comes two times), `MCStreamMemory.cfg` has a memory of
+one event and no store (the older events are not there), and
+`MCStreamPage.cfg` reads one page of the store, then the memory (a gap
+between the two: the live factory had it from its 10,000th event on).
 
 ### `specs/LogStore.tla`
 

@@ -21,6 +21,9 @@ defmodule World.Log.ServerTest do
     name
   end
 
+  # The events after an id, as one list.
+  defp past(after_id, server), do: Enum.to_list(Server.past(after_id, server))
+
   # An event of the construction `order`, of a kind.
   defp event(order, kind, n \\ 0) do
     {:ok, log} = Log.add(Log.new(Clock.new(start: 0)), kind, wall: n, order: order, who: "<0.1.0>")
@@ -32,7 +35,7 @@ defmodule World.Log.ServerTest do
     order = "b#{System.unique_integer([:positive])}"
     World.watch(order)
     World.watch(:world)
-    assert Server.last(s) == 0 and Server.history(0, s) == []
+    assert Server.last(s) == 0 and past(0, s) == []
 
     Server.publish(event(order, "requested"), s)
     Server.publish(event(order, "plan_made", 1), s)
@@ -40,15 +43,15 @@ defmodule World.Log.ServerTest do
     assert_receive {:world, %{"id" => 1, "kind" => "requested"}}
     assert_receive {:world, %{"id" => 2, "kind" => "plan_made"}}
     assert Server.last(s) == 2
-    assert [%{"id" => 1}, %{"id" => 2}] = Server.history(0, s)
-    assert [%{"id" => 2}] = Server.history(1, s)
-    assert Server.history(2, s) == []
+    assert [%{"id" => 1}, %{"id" => 2}] = past(0, s)
+    assert [%{"id" => 2}] = past(1, s)
+    assert past(2, s) == []
   end
 
   test "the memory keeps the last 2,000 events; with no store, the older events are not there" do
     s = server(store: false)
     for n <- 1..2_001, do: Server.publish(event("many", "requested", n), s)
-    history = Server.history(0, s)
+    history = past(0, s)
     assert length(history) == 2_000 and hd(history)["id"] == 2
   end
 
@@ -80,7 +83,7 @@ defmodule World.Log.ServerTest do
     s = server([])
 
     # The log starts after 50 ids, and puts its start into the store.
-    assert [%{"id" => 50, "kind" => "started"}] = Server.history(0, s)
+    assert [%{"id" => 50, "kind" => "started"}] = past(0, s)
 
     # 60 events: a batch of 50 at once, and 10 after the time of a batch.
     for n <- 1..60, do: Server.publish(event("kept", "requested", n), s)
@@ -91,12 +94,40 @@ defmodule World.Log.ServerTest do
     again = server([])
     assert Server.last(again) == 160
     # The memory of the new log has its start only: the events come from the store.
-    assert length(Server.history(0, again)) == 62
-    assert [%{"id" => 110}, %{"id" => 160, "kind" => "started"}] = Server.history(109, again)
+    assert length(past(0, again)) == 62
+    assert [%{"id" => 110}, %{"id" => 160, "kind" => "started"}] = past(109, again)
 
     # An event in the buffer goes into the store before a read of the store.
     Server.publish(event("kept", "done", 61), again)
-    assert length(Server.history(0, again)) == 63
+    assert length(past(0, again)) == 63
+  end
+
+  test "the past comes in pages of the store with no gap, also when the memory of the log goes on during the read; the log keeps none of it",
+       %{tmp_dir: dir} do
+    file = Path.join(dir, "log.jsonl")
+    line = &JSON.encode!(%{"id" => &1, "kind" => "requested", "order" => "old", "data" => %{}})
+    File.write!(file, Enum.map_join(1..1_000, &(line.(&1) <> "\n")))
+    with_store(file)
+    s = server([])
+    assert Server.last(s) == 1_050
+
+    # Two full pages, then the memory. (One read with a limit gave the oldest events and the
+    # memory: the events between them were not there.)
+    ids = Enum.map(past(0, s), & &1["id"])
+    assert ids == Enum.to_list(1..1_000) ++ [1_050]
+    assert Enum.map(past(700, s), & &1["id"]) == Enum.to_list(701..1_000) ++ [1_050]
+
+    # After the first event, the log gets more events than its memory keeps.
+    ids =
+      for e <- Server.past(0, s) do
+        if e["id"] == 1, do: for(n <- 1..2_100, do: Server.publish(event("new", "requested", n), s))
+        e["id"]
+      end
+
+    assert ids == Enum.to_list(1..1_000) ++ Enum.to_list(1_050..3_150)
+
+    # The process of the log has no copy of the past.
+    assert Process.info(Process.whereis(s), :total_heap_size) |> elem(1) < 10_000
   end
 
   test "a store that fails gives no older events, and the log goes on" do
@@ -108,11 +139,11 @@ defmodule World.Log.ServerTest do
     s = server([])
     assert Server.last(s) == 0
     Server.publish(event("lost", "requested"), s)
-    assert [%{"id" => 1}] = Server.history(0, s)
+    assert [%{"id" => 1}] = past(0, s)
 
     # The memory does not keep the first event, and the store cannot give it.
     for n <- 1..2_000, do: Server.publish(event("lost", "requested", n), s)
-    assert length(Server.history(0, s)) == 2_000
+    assert length(past(0, s)) == 2_000
   end
 
   test "with no program, the node has no store" do

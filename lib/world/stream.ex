@@ -31,34 +31,46 @@ defmodule World.Stream do
   away.
   """
   def follow(conn, key, after_id, last? \\ fn _ -> false end) do
-    past = for e <- World.Log.Server.history(after_id), key == :world or e["order"] == key, do: e
-    run(conn, past, key, after_id, last?)
+    past =
+      Enum.reduce_while(World.Log.Server.past(after_id), {:cont, {conn, after_id}}, fn e, {_, {conn, seen}} ->
+        if key == :world or e["order"] == key do
+          {next, _} = sent = send_event(conn, e, seen, last?)
+          {next, sent}
+        else
+          {:cont, {:cont, {conn, seen}}}
+        end
+      end)
+
+    # (A stream can stay open for hours: the memory of the past goes now.)
+    :erlang.garbage_collect()
+    live(past, last?)
   end
 
-  # Send the events in hand, then wait for the next one, or for the time
-  # of a ping. The watchers of `key` get only the events of `key`; an
-  # event that the past had already comes again live, and goes.
-  defp run(conn, [e | rest], key, seen, last?) do
-    case chunk(conn, frame(e)) do
-      {:ok, conn} -> if e != :ping and last?.(e), do: conn, else: run(conn, rest, key, seen(e, seen), last?)
-      {:error, _} -> conn
+  # Wait for the next event, or for the time of a ping, until the stream
+  # ends. The watchers of `key` get only the events of `key`; an event that
+  # the past had already comes again live, and goes.
+  defp live({:halt, {conn, _seen}}, _last?), do: conn
+
+  defp live({:cont, {conn, seen}}, last?) do
+    receive do
+      {:world, %{"id" => id} = e} when id > seen -> conn |> send_event(e, seen, last?) |> live(last?)
+      {:world, _} -> live({:cont, {conn, seen}}, last?)
+    after
+      ping() -> conn |> send_event(:ping, seen, last?) |> live(last?)
     end
   end
 
-  defp run(conn, [], key, seen, last?) do
-    receive do
-      {:world, %{"id" => id} = e} when id > seen -> run(conn, [e], key, seen, last?)
-      {:world, _} -> run(conn, [], key, seen, last?)
-    after
-      ping() -> run(conn, [:ping], key, seen, last?)
+  # Send one event: `{:cont, {conn, seen}}`, or `:halt` after the last one, or when the client is not there.
+  defp send_event(conn, e, seen, last?) do
+    case chunk(conn, frame(e)) do
+      {:ok, conn} when e == :ping -> {:cont, {conn, seen}}
+      {:ok, conn} -> {if(last?.(e), do: :halt, else: :cont), {conn, e["id"]}}
+      {:error, _} -> {:halt, {conn, seen}}
     end
   end
 
   defp frame(:ping), do: ": ping\n\n"
   defp frame(e), do: "id: #{e["id"]}\ndata: #{JSON.encode!(e)}\n\n"
-
-  defp seen(:ping, seen), do: seen
-  defp seen(e, _), do: e["id"]
 
   defp ping, do: Keyword.get(Application.get_env(:world, __MODULE__, []), :ping, 15_000)
 end

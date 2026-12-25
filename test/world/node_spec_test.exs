@@ -29,6 +29,10 @@ defmodule World.NodeSpecTest do
     assert {:error, %{kind: :invariant, property: "NoGap"}, _} = Checker.check(@stream, config(@stream, "Memory"))
   end
 
+  test "a stream that reads one page of the store, then the memory, loses the events between the two" do
+    assert {:error, %{kind: :invariant, property: "NoGap"}, _} = Checker.check(@stream, config(@stream, "Page"))
+  end
+
   test "a new log that leaves a batch of ids after the store, and puts its first id into it, never gives one id to two events" do
     assert {:ok, %{distinct_states: states}} = Checker.check(@store)
     assert states > 50
