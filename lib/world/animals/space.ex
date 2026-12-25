@@ -18,8 +18,7 @@ defmodule World.Animals.Space do
   no terms.
   """
 
-  @root Path.join([:code.priv_dir(:world), "animals", "spaces"])
-  @files Path.wildcard(Path.join(@root, "*.json"))
+  @files Path.wildcard(Path.join([:code.priv_dir(:world), "animals", "spaces", "*.json"]))
   for f <- @files, do: @external_resource(f)
 
   @spaces Map.new(@files, fn f ->
@@ -29,7 +28,10 @@ defmodule World.Animals.Space do
           end)
 
   @doc false
-  def __mix_recompile__?, do: Path.wildcard(Path.join(@root, "*.json")) != @files
+  def __mix_recompile__? do
+    files = Path.wildcard(Path.join([:code.priv_dir(:world), "animals", "spaces", "*.json"]))
+    Enum.sort(Map.keys(@spaces)) != Enum.sort(Enum.map(files, &Path.basename(&1, ".json")))
+  end
 
   @doc "The shape space of a mesh, or nil."
   def get(mesh), do: with({_, packed} <- @spaces[mesh], do: :erlang.binary_to_term(packed))

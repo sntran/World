@@ -44,7 +44,6 @@ defmodule World.Textures do
   @cell 8
   @tile 0.3
 
-  @dir Path.join(:code.priv_dir(:world), "textures")
   @photos for(
             f <- File.ls!(Path.join(__DIR__, "../../priv/textures")),
             String.ends_with?(f, ".jpg") and not String.ends_with?(f, "_normal.jpg"),
@@ -91,8 +90,8 @@ defmodule World.Textures do
 
   def spec(name, :near) when name in @photos do
     %{
-      "image" => {"image/jpeg", File.read!(Path.join(@dir, name <> ".jpg"))},
-      "normal_image" => {"image/jpeg", File.read!(Path.join(@dir, name <> "_normal.jpg"))},
+      "image" => {"image/jpeg", photo(name)},
+      "normal_image" => {"image/jpeg", photo(name <> "_normal")},
       "normal_scale" => 0.7
     }
   end
@@ -111,6 +110,10 @@ defmodule World.Textures do
   end
 
   def spec(_name, _level), do: nil
+
+  # The path comes from the running system: a path from the time of the
+  # compile is a folder of the build machine.
+  defp photo(file), do: File.read!(Path.join([:code.priv_dir(:world), "textures", file <> ".jpg"]))
 
   @doc """
   The two PNG files of a texture of a made thing (`corrugated`,
