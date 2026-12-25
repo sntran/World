@@ -244,7 +244,10 @@ defmodule World.StreamTest do
     test "GET /events?last=N: the last events only, and each event after Last-Event-ID for a client that comes back", %{
       port: port
     } do
+      before = World.Log.Server.last()
       call(:post, "/builds", job("far"))
+      # (The construction goes on after the answer: wait for some of its events.)
+      assert Enum.find(1..2_000, fn _ -> World.Log.Server.last() > before + 3 or (Process.sleep(5) && false) end)
       last = World.Log.Server.last()
 
       # The id of the first event of a stream.
@@ -258,9 +261,10 @@ defmodule World.StreamTest do
         String.to_integer(id)
       end
 
-      assert last > 1 and first.("") >= last
+      assert first.("") >= last
       assert first.("last-event-id: #{last - 1}\r\n") == last
-      assert first.("last-event-id: 0\r\n") == 1
+      # (With no store, the log has only the events of its memory.)
+      assert first.("last-event-id: 0\r\n") < last - 1
     end
   end
 end
