@@ -98,9 +98,10 @@ test('the program on this computer reads a folder, with ranges, and ends with 1 
   }
 });
 
-test('the release of the edge has no priv/makehuman, the site has /makehuman/, and the VM has the port', () => {
+test('the release of the edge has no priv/makehuman, the site has /makehuman/ and the ground of the places, and the VM has the port', () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-  assert.match(read('mix.exs'), /for dir <- ~w\(models kit makehuman\)/);
+  assert.match(read('mix.exs'), /for dir <- ~w\(models kit makehuman ground terrain\)/);
+  assert.match(read('scripts/site.sh'), /cp "\$f" "site\/places\/\$name\/ground\.glb"/);
   assert.match(read('scripts/site.sh'), /^cp -R priv\/makehuman site\/makehuman$/m);
   assert.match(read('worker.js'), /ASSET_STORE: assetStore\(env\.ASSETS\)/);
   const config = JSON.parse(read('wrangler.jsonc').split('\n').filter((line) => !line.trim().startsWith('//')).join('\n'));

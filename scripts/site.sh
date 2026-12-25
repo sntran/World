@@ -15,6 +15,8 @@
 # - /makehuman/: the data of MakeHuman (priv/makehuman, CC0): the VM at the
 #   edge reads each file that a build needs from here (asset_store.js,
 #   World.People.Files), so the release of the edge has none.
+# - /places/NAME/ground.glb: the ground of a place of the yard
+#   (priv/ground, mix world.ground), so no VM builds it or sends it.
 # - /scene.js: the light of the three pages (review/scene.js).
 # - /palette.json, /version.json (the commit of the build).
 # - /_headers: CORS and the cache of each file.
@@ -28,6 +30,11 @@ cp priv/models/* site/models/
 cp -R priv/kit site/kit
 cp -R priv/makehuman site/makehuman
 cp priv/palette.json site/palette.json
+for f in priv/ground/*.glb; do
+    name=$(basename "$f" .glb)
+    mkdir -p "site/places/$name"
+    cp "$f" "site/places/$name/ground.glb"
+done
 
 # The review page reads the models at ../priv/models/ in the repository,
 # and at /models/ on the site.

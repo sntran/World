@@ -15,14 +15,15 @@
   #counts { color: var(--soft); font-variant-numeric: tabular-nums; }
   aside { padding: 8px 16px; overflow: auto; border-right: 1px solid var(--line); }
   aside h2 { font-size: 13px; margin: 14px 0 4px; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
-  form { display: grid; gap: 6px; }
-  label { display: grid; gap: 2px; font-size: 12px; color: var(--soft); }
+  form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 12px; color: var(--soft); }
   input, select, textarea, button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; min-height: 32px; }
   textarea { min-height: 64px; font-family: ui-monospace, monospace; font-size: 12px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   table { border-collapse: collapse; width: 100%; font-size: 12px; }
   td { border-top: 1px solid var(--line); padding: 2px 4px; vertical-align: top; }
   td.n { font-variant-numeric: tabular-nums; }
+  td button { border: 0; border-radius: 0; padding: 0; min-height: 0; text-align: left; text-decoration: underline; cursor: pointer; }
   ol { list-style: none; margin: 0; padding: 0; font-size: 12px; }
   ol li { border-top: 1px solid var(--line); padding: 3px 0; }
   ol li time { color: var(--soft); font-variant-numeric: tabular-nums; margin-right: 6px; }
@@ -208,7 +209,7 @@ for (const p of yard.places) {
     scene.add(label(p.name, p.at[0], -p.at[1] + 42));
   }
   const row = $('places').insertRow();
-  row.insertCell().textContent = p.name;
+  name(row, p.name, () => look(point(p.name), p.terrain ? 400 : 90));
   row.insertCell().textContent = p.kind;
   const state = row.insertCell();
   state.textContent = p.building ? 'closed' : 'open';
@@ -221,6 +222,22 @@ const point = (name) => {
   if (top) return new THREE.Vector3(top.yard[0], top.height, -top.yard[1]);
   return p ? new THREE.Vector3(p.at[0], 0, -p.at[1]) : new THREE.Vector3();
 };
+// The camera goes to a point of the map, `far` m from it: a click on the
+// name of a place or of a construction. (A model of 2 m is not to see on a
+// map of 1 km.)
+function look(at, far) {
+  controls.target.copy(at);
+  camera.position.copy(at).add(new THREE.Vector3(0.45, 0.6, 1).multiplyScalar(far));
+}
+function name(row, text, go) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = text;
+  button.title = 'Look at it on the map';
+  button.onclick = go;
+  row.insertCell().append(button);
+}
+
 // The view of the map: the middle of the places, from the front and over.
 // The grid is under the flat places only: a place with a terrain has its
 // ground and its sea.
@@ -241,15 +258,17 @@ if (places.size) {
 }
 
 // A lot for each construction, in rows of four, 30 m apart; on the map, a
-// lot at the place of its order.
+// lot at the place of its order, or in front of the places when the node
+// has no yard.
 const LOT = 30;
+const FRONT = places.size ? 75 : 0;
 const builds = new Map();
 const at = new Map();
 function lot(id) {
   if (builds.has(id)) return builds.get(id);
   const n = builds.size;
   const group = new THREE.Group();
-  group.position.set((n % 4) * LOT, 0, Math.floor(n / 4) * LOT);
+  group.position.set((n % 4) * LOT, 0, FRONT + Math.floor(n / 4) * LOT);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(LOT - 4, LOT - 4), new THREE.MeshStandardMaterial({ color: 0xb8ad8f, transparent: true, opacity: 0.35 }));
   ground.rotation.x = -Math.PI / 2;
   ground.name = 'lot';
@@ -257,7 +276,7 @@ function lot(id) {
   if (at.has(id)) settle(group, ...at.get(id));
   scene.add(group);
   const row = $('builds').insertRow();
-  row.insertCell().textContent = id.slice(0, 12);
+  name(row, id.slice(0, 12), () => look(group.position, LOT / 2));
   const state = row.insertCell();
   const b = { id, group, state, tasks: 0, done: 0, elements: 0, status: 'plan', parts: {} };
   builds.set(id, b);
@@ -315,11 +334,18 @@ function plain(model) {
   return model;
 }
 
-// The GLB of an element, once for each build and key; a copy for each place.
+// The GLB of an element, once for each build and key; a copy for each
+// place. At most 8 files load at one time: each one waits for the file
+// before it in its lane.
 const glbs = new Map();
+const lanes = Array.from({ length: 8 }, () => Promise.resolve());
 function element(id, key) {
   const url = `${files}/builds/${id}/elements/${key}.glb`;
-  if (!glbs.has(url)) glbs.set(url, loader.loadAsync(url).then((g) => plain(g.scene)));
+  if (!glbs.has(url)) {
+    const lane = glbs.size % lanes.length;
+    glbs.set(url, lanes[lane].then(() => loader.loadAsync(url)).then((g) => plain(g.scene)));
+    lanes[lane] = glbs.get(url).catch(() => null);
+  }
   return glbs.get(url);
 }
 
@@ -1502,6 +1528,7 @@ function goes(b, t) {
 const say = (e) => {
   const d = e.data ?? {};
   switch (e.kind) {
+    case 'started': return 'The node starts.';
     case 'requested': return `A construction opens, at the level ${d.level}.`;
     case 'plan_made': return `The plan: ${d.tasks.length} tasks.`;
     case 'hired': return `${e.who} (${d.trade}) comes to the construction.`;
@@ -1548,16 +1575,45 @@ function yardEvent(e) {
   }
 }
 
+// What the page shows for a construction. The page gets the last events of
+// the node, so the plan of an old construction can be before them.
+function tell(b) {
+  b.state.textContent = `${b.done}${b.tasks ? ` of ${b.tasks}` : ''} tasks, ${b.elements} elements, ${b.status}`;
+}
+// A construction that the end of its node stopped.
+function lost(b) {
+  b.status = 'lost';
+  for (const p of people.values()) {
+    if (p.lot !== b) continue;
+    for (const h of p.crew ?? []) Object.assign(h, { task: null, boss: null });
+    Object.assign(p, { waiting: true, task: null, crew: [] });
+    p.status.textContent = 'free';
+  }
+  depart(b, clock(eventDay));
+  tell(b);
+}
+
 // The day of the event that the page takes now (in a time lapse).
 let eventDay = 0;
 async function take(e) {
   if (lapse) eventDay = (e.at - lapse.t0) / DAY;
+  if (e.kind === 'started') {
+    // The node started again: the constructions that it had do not go on,
+    // and their people go.
+    for (const b of builds.values()) if (b.status === 'plan') lost(b);
+    return log(e);
+  }
   if (e.order === 'yard' || e.order === 'haul') {
     yardEvent(e);
     return log(e);
   }
   const b = lot(e.order);
   const d = e.data ?? {};
+  // The same order again: a new construction on its lot.
+  if (e.kind === 'requested' && b.status !== 'plan') {
+    for (const part of Object.values(b.parts).flat()) b.group.remove(part);
+    Object.assign(b, { parts: {}, tasks: 0, done: 0, elements: 0, status: 'plan' });
+  }
   if (e.kind === 'plan_made') {
     b.tasks = d.tasks.length;
     b.model = d.name;
@@ -1700,7 +1756,7 @@ async function take(e) {
     if (b.pile) b.pile.visible = false;
     depart(b, clock(eventDay));
   }
-  b.state.textContent = `${b.done} of ${b.tasks} tasks, ${b.elements} elements, ${b.status}`;
+  tell(b);
   log(e);
 }
 
@@ -1714,10 +1770,17 @@ function log(e) {
   while ($('events').children.length > 40) $('events').lastChild.remove();
 }
 
+// The events of the past that the page asks for: 330 KB, about 10 constructions.
+const LAST = 1000;
 // The events in the order of their ids, one at a time.
 let queue = Promise.resolve();
 const events = [];
-const next = (e) => { events.push(e); queue = queue.then(() => take(e)).catch((err) => console.error(err)); };
+const next = (e) => {
+  events.push(e);
+  // (The file of an element loads now, not at the turn of its event.)
+  if (e.kind === 'element' && !e.shown) element(e.order, e.data.glb).catch(() => null);
+  queue = queue.then(() => take(e)).catch((err) => console.error(err));
+};
 
 // The time lapse (plan 0006, D11): the events of a recorded log on the
 // clock of the log, at `days` days of the world in one second.
@@ -1956,7 +2019,8 @@ if (params.get('events')) {
     for (const e of all) next(e);
   }
 } else {
-  const source = new EventSource('/events');
+  // The last events of the node: all of its log is 4 MB and more (plan 0025, D3).
+  const source = new EventSource(params.get('follow') ? '/events' : `/events?last=${LAST}`);
   source.onmessage = (m) => next(JSON.parse(m.data));
   source.onerror = () => { $('message').textContent = 'The stream of the world stops; the page tries again.'; };
   source.onopen = () => { $('message').textContent = ''; };
@@ -2024,7 +2088,7 @@ if (lapse) {
 
 // The state of the page, for a test: the lots and the people; and the
 // time lapse, for a video.
-window.WORLD = { builds, people, helpers, places, trucks };
+window.WORLD = { builds, people, helpers, places, trucks, controls };
 const draw = () => { walking(performance.now(), 1 / 30); controls.update(); renderer.render(scene, camera); };
 window.TIMELAPSE = lapse && {
   to: (day) => lapse.to(day).then(draw),

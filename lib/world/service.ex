@@ -505,21 +505,14 @@ defmodule World.Service do
     json(conn, 200, %{"places" => World.Places.view(), "speed_kmh" => World.Places.data()["speed_kmh"]})
   end
 
-  # The ground of a place with a terrain (plan 0006, D3), made once.
+  # The ground of a place with a terrain: the finished file of
+  # `mix world.ground`. (At the edge, it is a static file of the site.)
   get "/places/:name/ground.glb" do
-    case World.Places.fetch(name) do
-      {:ok, %{"terrain" => _} = p} ->
-        glb =
-          with nil <- :persistent_term.get({World.Places, :ground, name}, nil) do
-            glb = World.Build.glb(World.Places.ground(p))
-            :persistent_term.put({World.Places, :ground, name}, glb)
-            glb
-          end
-
-        conn |> put_resp_content_type("model/gltf-binary", nil) |> send_resp(200, glb)
-
-      _ ->
-        json(conn, 404, %{"errors" => [%{"path" => "", "message" => "no such ground"}]})
+    with {:ok, %{"terrain" => _}} <- World.Places.fetch(name),
+         {:ok, glb} <- File.read(World.Places.ground_file(name)) do
+      conn |> put_resp_content_type("model/gltf-binary", nil) |> send_resp(200, glb)
+    else
+      _ -> json(conn, 404, %{"errors" => [%{"path" => "", "message" => "no such ground"}]})
     end
   end
 
@@ -874,13 +867,21 @@ defmodule World.Service do
   # The end of a construction.
   defp over?(e), do: e["kind"] in ~w(done stopped failed)
 
-  # The id after which a stream starts: `Last-Event-ID`, else `?after=N`, else 0.
+  # The id after which a stream starts: `Last-Event-ID`, else `?after=N`, else
+  # the start of the last N events with `?last=N` (plan 0025, D3), else 0.
   defp after_id(conn) do
-    text = List.first(get_req_header(conn, "last-event-id")) || conn.query_params["after"] || "0"
+    case {count(List.first(get_req_header(conn, "last-event-id")) || conn.query_params["after"]),
+          count(conn.query_params["last"])} do
+      {nil, n} when n not in [nil, 0] -> World.Log.Server.tail(n)
+      {n, _} -> n || 0
+    end
+  end
 
-    case Integer.parse(text) do
+  # A whole number of a request (0 or more), or nil.
+  defp count(text) do
+    case Integer.parse(text || "") do
       {n, ""} when n >= 0 -> n
-      _ -> 0
+      _ -> nil
     end
   end
 

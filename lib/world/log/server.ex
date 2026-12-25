@@ -17,6 +17,13 @@ defmodule World.Log.Server do
   than #{50}), so a new log leaves #{50} ids after the last id of the
   store, and puts its first id into the store at once (the event
   `started`): an id never names two events (`specs/LogStore.tla`).
+
+  A start of the VM does not always start this process: the runtime of the
+  edge starts each new VM from a memory image of the first VM of its
+  deploy, and the log in it has the last id of that VM. So the log asks
+  the store if it is the log that opened it, before an event or a read
+  that comes #{1_000} ms or more after the last answer of the store. When
+  it is not, it opens the store again, as a new log does (plan 0025, D1).
   """
   use GenServer
 
@@ -26,13 +33,16 @@ defmodule World.Log.Server do
   @keep 2_000
   @batch 50
   @every 200
+  # The time in ms that an answer of the store holds.
+  @check 1_000
   # The events of one read of the store (150 KB).
   @page 500
 
   @doc """
   Start the log of the node. The options: `name` (`World.Log.Server` by
-  default) and `store` (keep the events in the store of the log;
-  `World.Log.Store.on?/0` by default).
+  default), `store` (keep the events in the store of the log;
+  `World.Log.Store.on?/0` by default) and `check` (the time in ms that an
+  answer of the store holds, #{1_000} by default).
   """
   def start_link(opts) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
@@ -79,56 +89,97 @@ defmodule World.Log.Server do
   @doc "The id of the last event."
   def last(server \\ __MODULE__), do: GenServer.call(server, :last)
 
+  @doc """
+  The id after which the last `count` events come (0 for fewer events), for
+  `past/2`. (An event that is not in the store yet comes more: the past can
+  have some events over `count`.)
+  """
+  def tail(count, server \\ __MODULE__) when count > 0 do
+    with :store <- GenServer.call(server, {:tail, count}),
+         :error <- Store.tail(count) do
+      0
+    else
+      {:ok, id} -> id
+      id -> id
+    end
+  end
+
   @impl true
   def init(opts) do
     store = Keyword.get_lazy(opts, :store, &Store.on?/0)
     Process.set_label(:log)
 
-    recent = :ets.new(:log_recent, [:ordered_set, :private])
-
-    last =
-      case store && Store.last() do
-        {:ok, n} ->
-          started = %{"id" => n + @batch, "kind" => "started", "at" => 0, "wall" => World.Clock.wall()}
-          started = Map.merge(started, %{"order" => nil, "who" => nil, "data" => %{}})
-          Store.append([JSON.encode!(started)])
-          :ets.insert(recent, {n + @batch, started})
-          n + @batch
-
-        _ ->
-          0
-      end
-
-    {:ok, %{last: last, recent: recent, buffer: [], timer: nil, store: store}}
+    s = %{last: 0, recent: :ets.new(:log_recent, [:ordered_set, :private]), buffer: [], timer: nil, store: store}
+    {:ok, open(Map.merge(s, %{token: nil, checked: nil, check: Keyword.get(opts, :check, @check)}))}
   end
+
+  # Open the store: the log goes on #{@batch} ids after the last id of the
+  # store, with the event `started`, and its memory has only that event. (A
+  # store that fails: the log goes on in its memory.)
+  defp open(%{store: false} = s), do: s
+
+  defp open(s) do
+    token = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
+    s = %{s | token: token, checked: now(), buffer: []}
+
+    case Store.open(token) do
+      {:ok, n} ->
+        id = n + @batch
+        started = %{"id" => id, "kind" => "started", "at" => 0, "wall" => World.Clock.wall()}
+        started = Map.merge(started, %{"order" => nil, "who" => nil, "data" => %{}})
+        Store.append(token, [JSON.encode!(started)])
+        :ets.delete_all_objects(s.recent)
+        :ets.insert(s.recent, {id, started})
+        send_to(:world, started)
+        %{s | last: id}
+
+      _ ->
+        s
+    end
+  end
+
+  # The log as it is for the store now: a log from a memory image opens the store again.
+  defp current(%{store: false} = s), do: s
+
+  defp current(s) do
+    if abs(now() - s.checked) < s.check do
+      s
+    else
+      case Store.check(s.token) do
+        :other -> open(s)
+        _ -> %{s | checked: now()}
+      end
+    end
+  end
+
+  # (The time of the system: it goes on in a VM from a memory image.)
+  defp now, do: System.system_time(:millisecond)
 
   @impl true
   def handle_cast({:publish, event}, s) do
+    s = current(s)
     id = s.last + 1
     data = event |> Log.data() |> Map.put("id", id)
-
-    for key <- [data["order"], :world] do
-      Registry.dispatch(World.Events, key, fn watchers -> for {pid, _} <- watchers, do: send(pid, {:world, data}) end)
-    end
+    for key <- [data["order"], :world], do: send_to(key, data)
 
     :ets.insert(s.recent, {id, data})
     if :ets.info(s.recent, :size) > @keep, do: :ets.delete(s.recent, :ets.first(s.recent))
     {:noreply, keep(%{s | last: id}, data)}
   end
 
+  defp send_to(key, data) do
+    Registry.dispatch(World.Events, key, fn watchers -> for {pid, _} <- watchers, do: send(pid, {:world, data}) end)
+  end
+
   @impl true
   def handle_call({:past, after_id}, _from, s) do
-    oldest =
-      case :ets.first(s.recent) do
-        :"$end_of_table" -> s.last + 1
-        id -> id
-      end
+    s = current(s)
 
     # The events that the memory does not keep are in the store, after the
     # events of the buffer go into it.
-    if s.store and after_id + 1 < oldest do
-      flush(s.buffer)
-      {:reply, {:store, oldest}, %{s | buffer: []}}
+    if s.store and after_id + 1 < oldest(s) do
+      s = flush(s)
+      {:reply, {:store, oldest(s)}, s}
     else
       recent = :ets.select(s.recent, [{{:"$1", :"$2"}, [{:>, :"$1", after_id}], [:"$2"]}])
       # (The log gives the memory of this copy back at once.)
@@ -136,12 +187,37 @@ defmodule World.Log.Server do
     end
   end
 
-  def handle_call(:last, _from, s), do: {:reply, s.last, s}
+  def handle_call(:last, _from, s) do
+    s = current(s)
+    {:reply, s.last, s}
+  end
+
+  def handle_call({:tail, count}, _from, s) do
+    s = current(s)
+
+    cond do
+      s.store ->
+        {:reply, :store, s}
+
+      :ets.info(s.recent, :size) <= count ->
+        {:reply, 0, s}
+
+      true ->
+        {:reply,
+         s.recent |> :ets.select_reverse([{{:"$1", :_}, [], [:"$1"]}], count) |> elem(0) |> List.last() |> Kernel.-(1),
+         s}
+    end
+  end
 
   @impl true
-  def handle_info(:flush, s) do
-    flush(s.buffer)
-    {:noreply, %{s | buffer: [], timer: nil}}
+  def handle_info(:flush, s), do: {:noreply, flush(%{s | timer: nil})}
+
+  # The id of the oldest event that the memory keeps.
+  defp oldest(s) do
+    case :ets.first(s.recent) do
+      :"$end_of_table" -> s.last + 1
+      id -> id
+    end
   end
 
   # An event for the store: in a batch of #{@batch}, or after #{@every} ms.
@@ -151,8 +227,7 @@ defmodule World.Log.Server do
 
       cond do
         length(s.buffer) >= @batch ->
-          flush(s.buffer)
-          %{s | buffer: []}
+          flush(s)
 
         s.timer == nil ->
           %{s | timer: Process.send_after(self(), :flush, @every)}
@@ -165,5 +240,16 @@ defmodule World.Log.Server do
     end
   end
 
-  defp flush(buffer), do: Store.append(Enum.reverse(buffer))
+  # The buffer into the store. A store that another log opened keeps no
+  # event of this one: the ids of the buffer can be the ids of other events
+  # there, so the events of the buffer are lost, as at a stop of the VM.
+  defp flush(%{buffer: []} = s), do: s
+
+  defp flush(s) do
+    case Store.append(s.token, Enum.reverse(s.buffer)) do
+      :other -> open(s)
+      :ok -> %{s | buffer: [], checked: now()}
+      :error -> %{s | buffer: []}
+    end
+  end
 end

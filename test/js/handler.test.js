@@ -612,6 +612,16 @@ test('the constructions and the streams go to the VM, with Last-Event-ID, and co
     await handler(req(path), env, { vm: v, commit: 'c1' });
   }
   assert.deepEqual(v.calls.slice(-8), ['/builds', '/events?after=4', '/census?x=1', '/places', '/places/nui_nho/ground.glb', '/builds/abc-far', '/builds/abc-far/events', '/builds/abc-far/elements/0.glb']);
+  // An element that is a part of R2 goes out with no VM.
+  const key = '0123456789abcdef0123456789abcdef';
+  const count = v.calls.length;
+  await env.ORDERS.put(`parts/${key}.glb`, 'glTF');
+  const element = await handler(req(`/builds/abc-far/elements/${key}.glb`), env, { vm: v, commit: 'c1' });
+  assert.equal(await element.text(), 'glTF');
+  assert.match(element.headers.get('cache-control'), /immutable/);
+  assert.equal(v.calls.length, count);
+  await handler(req(`/builds/abc-far/elements/${key.replace('0', 'f')}.glb`), env, { vm: v, commit: 'c1' });
+  assert.equal(v.calls.length, count + 1);
   assert.equal((await handler(req('/builds', { method: 'PUT' }), env, { vm: v, commit: 'c1' })).status, 405);
   assert.equal((await handler(req('/builds/abc-far/stop', { method: 'POST' }), env, { vm: v, commit: 'c1' })).status, 405);
 });

@@ -186,11 +186,10 @@ defmodule World.StreamTest do
     assert [%{"terrain" => %{"ground" => ground, "lots" => [%{"name" => "top", "height" => _} | _]}}] =
              for(p <- places, p["terrain"], do: p)
 
-    # The ground of the hill (plan 0006, D3): a GLB, made once.
+    # The ground of the hill (plan 0006, D3): the finished file.
     conn = call(:get, ground)
     assert conn.status == 200 and ["model/gltf-binary"] == Plug.Conn.get_resp_header(conn, "content-type")
-    assert "glTF" <> _ = conn.resp_body
-    assert call(:get, ground).resp_body == conn.resp_body
+    assert conn.resp_body == File.read!("priv/ground/nui_nho.glb")
     assert call(:get, "/places/site/ground.glb").status == 404
     assert call(:get, "/places/moon/ground.glb").status == 404
   end
@@ -232,12 +231,40 @@ defmodule World.StreamTest do
       assert wait_for(socket, "\"kind\":\"requested\"")
 
       # The client goes: the stream ends at its next ping.
-      [stream] =
-        for {pid, _} <- Registry.lookup(World.Events, :world), Process.get_label(pid) == {:stream, :world}, do: pid
-
+      [stream] = streams()
       ref = Process.monitor(stream)
       :gen_tcp.close(socket)
       assert_receive {:DOWN, ^ref, :process, ^stream, _}, 5_000
+    end
+
+    # The processes of the streams of the world.
+    defp streams,
+      do: for({pid, _} <- Registry.lookup(World.Events, :world), Process.get_label(pid) == {:stream, :world}, do: pid)
+
+    test "GET /events?last=N: the last events only, and each event after Last-Event-ID for a client that comes back", %{
+      port: port
+    } do
+      before = World.Log.Server.last()
+      call(:post, "/builds", job("far"))
+      # (The construction goes on after the answer: wait for some of its events.)
+      assert Enum.find(1..2_000, fn _ -> World.Log.Server.last() > before + 3 or (Process.sleep(5) && false) end)
+      last = World.Log.Server.last()
+
+      # The id of the first event of a stream.
+      first = fn header ->
+        {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: true])
+        :ok = :gen_tcp.send(socket, "GET /events?last=1 HTTP/1.1\r\nhost: world\r\n#{header}\r\n")
+        [_, id] = Regex.run(~r/id: (\d+)\n/, wait_for(socket, "id: "))
+        refs = Enum.map(streams(), &Process.monitor/1)
+        :gen_tcp.close(socket)
+        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _, _}, 5_000)
+        String.to_integer(id)
+      end
+
+      assert first.("") >= last
+      assert first.("last-event-id: #{last - 1}\r\n") == last
+      # (With no store, the log has only the events of its memory.)
+      assert first.("last-event-id: 0\r\n") < last - 1
     end
   end
 end

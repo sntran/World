@@ -14,10 +14,14 @@ defmodule World.Terrain do
   from the point of a lot. So a point `{x, y, z}` of a model on the lot
   at the game point `{lx, lz}` and height `h` is at the game point
   `{lx + x, h + z, lz - y}` (for a model with no turn).
+
+  The tiles of a terrain take 4 to 6 MB of memory, and the mesh of a ground
+  took the VM at the edge to 324 MB. So the edge has no tiles: it has the
+  heights of the lots as data, and the ground as a finished file
+  (`World.Places.lots/1`, `World.Places.ground_file/1`).
   """
   alias World.{Mesh, PNG}
 
-  @dir Path.join(:code.priv_dir(:world), "terrain")
   @names for(d <- File.ls!(Path.join(__DIR__, "../../priv/terrain")), do: d) |> Enum.sort()
   for d <- @names, f <- File.ls!(Path.join(__DIR__, "../../priv/terrain/" <> d)) do
     @external_resource Path.join(__DIR__, "../../priv/terrain/#{d}/#{f}")
@@ -30,7 +34,7 @@ defmodule World.Terrain do
   def load(name) when name in @names do
     case :persistent_term.get({__MODULE__, name}, nil) do
       nil ->
-        dir = Path.join(@dir, name)
+        dir = Application.app_dir(:world, "priv/terrain/#{name}")
         meta = dir |> Path.join("terrain.json") |> File.read!() |> JSON.decode!()
 
         tiles =

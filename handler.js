@@ -665,6 +665,15 @@ async function route(request, env, { vm, commit, later = () => {}, verify: check
 
   if (path === '/census') return census(request, env, vm, url.origin, path + url.search);
 
+  // An element of a construction whose key is the key of a part: from R2
+  // with no VM, as /p/KEY.glb. (The VM has an element for 5 minutes after
+  // the end of its construction, and then reads it from R2 too.)
+  const element = path.match(/^\/builds\/[^/]+\/elements\/([0-9a-f]{32})\.glb$/);
+  if (element) {
+    const object = await env.ORDERS.get(`parts/${element[1]}.glb`);
+    if (object) return part(request, object, element[1]);
+  }
+
   if (path === '/events' || path === '/places' || path.startsWith('/places/') || path.startsWith('/builds/')) return forward(request, vm, url.origin, path + url.search);
 
   if (path.startsWith('/m/')) {
