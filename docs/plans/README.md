@@ -55,4 +55,4 @@ builder does not change the requirements: I do.
 | 0020 | [The look of a town: a tint for each copy, a finish at each point, and the surfaces of made things](0020-the-look-of-a-town.md) | Done (2026-11-25): the four steps (#92 to #99) |
 | 0021 | [People who move like people](0021-people-who-move-like-people.md) | Done (2026-11-26): R1 to R7 (#101); the look of the walk, the trousers at mid and far, and the three changes of the size of R7 (#102) |
 | 0022 | [What a project needs from a set: a task, the finish, one photo, the colors of the clothes](0022-what-a-set-needs.md) | Done (2026-12-19): R1 to R6, and audit 1 (section 9) |
-| 0023 | [Cheap to draw and fast to make: more models in a game, and a shorter wait for each](0023-cheap-to-draw-and-fast-to-make.md) | In progress: R1 to R6 are done; R7 waits for the full suite and the CI |
+| 0023 | [Cheap to draw and fast to make: more models in a game, and a shorter wait for each](0023-cheap-to-draw-and-fast-to-make.md) | Done (2026-12-25): R1 to R7 (section 8) |

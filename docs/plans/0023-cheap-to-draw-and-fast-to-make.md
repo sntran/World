@@ -1,6 +1,6 @@
 # 0023 Cheap to draw and fast to make: more models in a game, and a shorter wait for each
 
-Status: In progress (2026-12-24). R1 to R6 are done, with their tests (section 8). R7 waits for the full suite and the CI.
+Status: Done (2026-12-25). R1 to R7 are done, with their tests (section 8).
 
 ## 1. Goal
 
@@ -139,4 +139,6 @@ models).
 Step 6 (2026-12-24), the end checks. The validator of Khronos has no
 message for 40 files with hulls. The check of the shapes against `main`
 has 24 changed models (the far level of the animals, step 2, and of the
-cart with its dog) and no level that is worse.
+cart with its dog) and no level that is worse. The full suite passes
+(1,228 tests, a coverage of 100 %), and the CI and the check of the
+catalog are green.
