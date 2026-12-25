@@ -10,6 +10,11 @@ defmodule World.Drawing.Catalog do
   rule calls, and a rule that makes a drawing from an order does not read
   the catalog. So a new drawing of the catalog does not change the key of
   each part of each drawing.
+
+  Each drawing is one compressed binary in the module, and `raw/1` makes the
+  terms of the drawing that a caller asks for. As terms, all of them took
+  4.2 MB of the memory of the VM at the edge, which has 60 MB for a build:
+  the first order of any blueprint loads this module (plan 0024).
   """
   alias World.Drawing
   alias World.Orders.Blueprints
@@ -17,7 +22,11 @@ defmodule World.Drawing.Catalog do
   @root Path.expand("../../../priv/drawings", __DIR__)
   @files Path.wildcard(Path.join(@root, "*.json"))
   for f <- @files, do: @external_resource(f)
-  @drawings Map.new(@files, fn f -> {Path.basename(f, ".json"), f |> File.read!() |> JSON.decode!()} end)
+
+  @drawings Map.new(@files, fn f ->
+              raw = f |> File.read!() |> JSON.decode!()
+              {Path.basename(f, ".json"), :erlang.term_to_binary(raw, [:deterministic, compressed: 9])}
+            end)
   @hash :erlang.md5(Enum.join(@files))
 
   @doc false
@@ -42,7 +51,7 @@ defmodule World.Drawing.Catalog do
   end
 
   @doc "The data of the file `priv/drawings/NAME.json`, or nil."
-  def raw(name), do: Map.get(@drawings, name)
+  def raw(name), do: with(<<packed::binary>> <- Map.get(@drawings, name), do: :erlang.binary_to_term(packed))
 
   @doc "The names of the drawings of the catalog, in order."
   def names, do: @drawings |> Map.keys() |> Enum.sort()
@@ -53,7 +62,7 @@ defmodule World.Drawing.Catalog do
   `World.Orders.check/1`): a drawing with errors raises an
   `ArgumentError` with its errors.
   """
-  def check_all!(drawings \\ @drawings) do
+  def check_all!(drawings \\ Map.new(names(), &{&1, raw(&1)})) do
     for {name, raw} <- Enum.sort(drawings) do
       result = if raw["blueprint"], do: World.Orders.check(raw), else: Drawing.check(raw, name)
 

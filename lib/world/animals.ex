@@ -319,8 +319,11 @@ defmodule World.Animals do
     )
   end
 
-  @doc "The shape space of the template of a species (`World.Animals.Space`), or nil."
-  def space(name), do: Space.get(@templates[spec(name)["template"]]["mesh"])
+  @doc """
+  The number of the components of the shape space of a species (the most
+  coefficients of an order), or 0 for a species with no space.
+  """
+  def components(name), do: Space.components(@templates[spec(name)["template"]]["mesh"])
 
   @doc """
   A template at rest, before the numbers of a shape: `%{template, bones,

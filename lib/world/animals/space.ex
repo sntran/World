@@ -11,18 +11,37 @@ defmodule World.Animals.Space do
   the mean, and for each component its coefficient × its standard
   deviation (`sigma`) × the component. The file has the numbers and the
   coefficients of each template that the space comes from.
+
+  Each space is one compressed binary in the module, and `get/1` makes its
+  terms: as terms, the space of the wolf took 2.1 MB of the memory of the VM
+  at the edge in each order of any blueprint (plan 0024). `components/1` needs
+  no terms.
   """
 
   @root Path.join([:code.priv_dir(:world), "animals", "spaces"])
   @files Path.wildcard(Path.join(@root, "*.json"))
   for f <- @files, do: @external_resource(f)
-  @spaces Map.new(@files, fn f -> {Path.basename(f, ".json"), f |> File.read!() |> JSON.decode!()} end)
+
+  @spaces Map.new(@files, fn f ->
+            space = f |> File.read!() |> JSON.decode!()
+            packed = :erlang.term_to_binary(space, [:deterministic, compressed: 9])
+            {Path.basename(f, ".json"), {length(space["components"]), packed}}
+          end)
 
   @doc false
   def __mix_recompile__?, do: Path.wildcard(Path.join(@root, "*.json")) != @files
 
   @doc "The shape space of a mesh, or nil."
-  def get(mesh), do: @spaces[mesh]
+  def get(mesh), do: with({_, packed} <- @spaces[mesh], do: :erlang.binary_to_term(packed))
+
+  @doc """
+  The number of the components of the shape space of a mesh: 0 for a mesh
+  with no space.
+
+      iex> {World.Animals.Space.components("wolf"), World.Animals.Space.components("cat")}
+      {10, 0}
+  """
+  def components(mesh), do: with({n, _} <- @spaces[mesh], do: n) || 0
 
   @doc """
   The move of each point (`{x, y, z}`) of the space for the coefficients
