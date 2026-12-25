@@ -10,6 +10,9 @@ defmodule World.Log.Store do
   - On this computer, the program is `scripts/log-store.mjs` with a file
     (`WORLD_LOG_FILE`) when the application environment gives it.
 
+  One log writes to the store at one time: the last one that opened it
+  (`open/1`, with a token of its own; plan 0025, D1).
+
   With no program (`WORLD_LOG_STORE` not set and no `program` in the
   application environment of `:world` for this module), the node keeps
   its log in its memory only.
@@ -18,26 +21,37 @@ defmodule World.Log.Store do
   @doc "The store has a program."
   def on?, do: config(:program) != nil
 
-  @doc "Keep the lines of events (each a JSON text with its id): `:ok` or `:error`."
-  def append([]), do: :ok
-
-  def append(lines) do
-    input = Enum.map_join(lines, &(&1 <> "\n"))
-
-    case run(["append", "#{byte_size(input)}"], input) do
-      {:ok, "ok\n"} -> :ok
-      _ -> :error
-    end
+  @doc """
+  Open the store for the log with the token `token` (a word):
+  `{:ok, id}` with the id of the last event in the store (0 for none), or
+  `:error`. No other log has the store open after it.
+  """
+  def open(token) do
+    with {:ok, text} <- run(["open", token], ""), do: {:ok, text |> String.trim() |> String.to_integer()}
   end
+
+  @doc "The log with the token `token` has the store open: `:ok`, `:other` when it does not, or `:error`."
+  def check(token), do: answer(run(["check", token], ""))
+
+  @doc """
+  Keep the lines of events (each a JSON text with its id) of the log with
+  the token `token`: `:ok`, `:other` when that log does not have the store
+  open (the store keeps no line), or `:error`.
+  """
+  def append(_token, []), do: :ok
+
+  def append(token, lines) do
+    input = Enum.map_join(lines, &(&1 <> "\n"))
+    answer(run(["append", token, "#{byte_size(input)}"], input))
+  end
+
+  defp answer({:ok, "ok\n"}), do: :ok
+  defp answer({:ok, "other\n"}), do: :other
+  defp answer(_), do: :error
 
   @doc "The lines of the events after the id `after`, at most `limit`: `{:ok, lines}` or `:error`."
   def read(after_id, limit) do
     with {:ok, text} <- run(["read", "#{after_id}", "#{limit}"], ""), do: {:ok, String.split(text, "\n", trim: true)}
-  end
-
-  @doc "The id of the last event in the store (0 for none): `{:ok, id}` or `:error`."
-  def last do
-    with {:ok, text} <- run(["last"], ""), do: {:ok, text |> String.trim() |> String.to_integer()}
   end
 
   defp run(args, input),

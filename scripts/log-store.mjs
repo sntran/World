@@ -2,10 +2,12 @@
 // The store of the log of the node on this computer: the port program of
 // World.Log.Store in development and in the tests. It runs the code of
 // the Worker (log_store.js) with a file of lines in place of the SQLite
-// of the Durable Object: WORLD_LOG_FILE.
+// of the Durable Object: WORLD_LOG_FILE. Each call is a new process, so
+// the token of the log that has the store open is in a file next to it
+// (WORLD_LOG_FILE.open).
 //
 //   WORLD_LOG_FILE=tmp/log.jsonl scripts/log-store.mjs read 0 100
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import { logStore } from '../log_store.js';
@@ -22,6 +24,11 @@ const rows = async () => {
 };
 
 const table = {
+  opener: () => readFile(`${file}.open`, 'utf8').catch(() => null),
+  async open(token) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(`${file}.open`, token);
+  },
   async append(list) {
     await mkdir(dirname(file), { recursive: true });
     await appendFile(file, list.map((r) => `${r.line}\n`).join(''));

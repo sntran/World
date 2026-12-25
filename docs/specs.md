@@ -133,17 +133,24 @@ the event in a buffer, and puts the buffer into the store at `Batch`
 events or after a time. The VM can stop (a deploy, too little memory):
 the buffer is lost. A new log starts after the last id of the store,
 plus `Gap`, and with `Mark` puts its first id into the store at once.
+With `Images`, a new VM comes from the memory image of the first VM (the
+edge): no new log starts, and the log has the last id of the image. With
+`Check`, a log makes an event only when it is the log that opened the
+store, and opens the store again when it is not (plan 0025, D1).
 
 | Invariant | What it says |
 |---|---|
 | `OneName` | An id names one event only: a client that knows an id never gets another event with it. |
 | `SmallBuffer` | The buffer never has `Batch` events: a stop loses fewer than `Batch` ids. |
-| `UpOnly` | Each new id is over each id of the store. |
+| `UpOnly` | Each new id of a log that has the store open is over each id of the store. |
 
-The fault models: `MCLogStoreReuse.cfg` (a new log goes on from the last
+`MCLogStoreImage.cfg` is the edge: `Images` and `Check`. The fault models:
+`MCLogStoreImageOld.cfg` (`Images` with no `Check`: the log goes on from
+the id of the image, and one id names two events; this fault was in the
+live factory up to plan 0025), `MCLogStoreReuse.cfg` (a new log goes on from the last
 id of the store: the id of a lost event goes to a new event) and
 `MCLogStoreTwice.cfg` (a new log leaves `Batch` ids but does not keep its
-first id: after two stops in a row, one id names two events). Both
+first id: after two stops in a row, one id names two events). The last two
 faults were in the design: `World.Log.Server` now leaves 50 ids and puts
 the event `started` into the store when it starts.
 

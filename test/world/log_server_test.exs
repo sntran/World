@@ -88,7 +88,7 @@ defmodule World.Log.ServerTest do
     # 60 events: a batch of 50 at once, and 10 after the time of a batch.
     for n <- 1..60, do: Server.publish(event("kept", "requested", n), s)
     assert Server.last(s) == 110
-    assert Enum.find(1..2000, fn _ -> Store.last() == {:ok, 110} or (Process.sleep(5) && false) end)
+    assert Enum.find(1..2000, fn _ -> match?({:ok, [_]}, Store.read(109, 10)) or (Process.sleep(5) && false) end)
 
     stop_supervised!(s)
     again = server([])
@@ -100,6 +100,45 @@ defmodule World.Log.ServerTest do
     # An event in the buffer goes into the store before a read of the store.
     Server.publish(event("kept", "done", 61), again)
     assert length(past(0, again)) == 63
+  end
+
+  # The log of a VM from a memory image (plan 0025, D1): it does not start,
+  # and its state is older than the store. Here, the log `image` is the one
+  # of the first VM, and the log `after` the one of a VM after it.
+  test "a log from a memory image opens the store again before its first event or read: no id comes two times, and no event is hidden",
+       %{tmp_dir: dir} do
+    with_store(Path.join(dir, "log.jsonl"))
+    image = server(check: 0)
+    read = server(check: 0)
+    assert Server.last(read) == 100
+    later = server([])
+    for n <- 1..60, do: Server.publish(event("later", "requested", n), later)
+    assert length(past(0, later)) == 63 and Server.last(later) == 210
+
+    # An event: the watchers get the new start, then the event after it.
+    World.watch(:world)
+    Server.publish(event("image", "requested"), image)
+    assert_receive {:world, %{"id" => 260, "kind" => "started"}}
+    assert_receive {:world, %{"id" => 261, "order" => "image"}}
+    ids = Enum.map(past(0, image), & &1["id"])
+    assert ids == [50, 100, 150] ++ Enum.to_list(151..210) ++ [260, 261]
+
+    # A read: the events of the other VMs are there.
+    assert Enum.map(past(200, read), & &1["id"]) == Enum.to_list(201..210) ++ [260, 261, 311]
+  end
+
+  test "in the time that an answer of the store holds, a log from a memory image writes over no event of the store", %{tmp_dir: dir} do
+    with_store(Path.join(dir, "log.jsonl"))
+    image = server(check: 3_600_000)
+    later = server([])
+    Server.publish(event("later", "requested"), later)
+    assert Server.last(later) == 101 and length(past(0, later)) == 3
+
+    # Its event has the id 51, and the store does not take it: the log opens the store again.
+    Server.publish(event("image", "requested"), image)
+    assert Enum.map(past(0, image), & &1["id"]) == [50, 100, 101, 151]
+    Server.publish(event("image", "done"), image)
+    assert %{"id" => 152, "kind" => "done"} = List.last(past(0, image))
   end
 
   test "the past comes in pages of the store with no gap, also when the memory of the log goes on during the read; the log keeps none of it",
@@ -133,8 +172,9 @@ defmodule World.Log.ServerTest do
   test "a store that fails gives no older events, and the log goes on" do
     Application.put_env(:world, Store, program: "/bin/false")
     on_exit(fn -> Application.delete_env(:world, Store) end)
-    assert Store.last() == :error and Store.read(0, 10) == :error and Store.append(["{}"]) == :error
-    assert Store.append([]) == :ok
+    assert Store.open("a") == :error and Store.check("a") == :error
+    assert Store.read(0, 10) == :error and Store.append("a", ["{}"]) == :error
+    assert Store.append("a", []) == :ok
 
     s = server([])
     assert Server.last(s) == 0

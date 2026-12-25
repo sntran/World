@@ -46,6 +46,15 @@ defmodule World.NodeSpecTest do
     assert {:error, %{kind: :invariant, property: "OneName"}, _} = Checker.check(@store, config(@store, "Twice"))
   end
 
+  test "a log from the memory image of the first VM opens the store again before an event, and never gives one id to two events" do
+    assert {:ok, %{distinct_states: states}} = Checker.check(@store, config(@store, "Image"))
+    assert states > 50
+  end
+
+  test "a log from the memory image that goes on from the id of the image gives one id to two events" do
+    assert {:error, %{kind: :invariant, property: "OneName"}, _} = Checker.check(@store, config(@store, "ImageOld"))
+  end
+
   test "constructions that give back their free people when they wait share the people of the node, and each is done" do
     assert {:ok, %{distinct_states: states}} = Checker.check(@census)
     assert states > 20
